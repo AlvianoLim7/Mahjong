@@ -1,0 +1,26 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "keys": {
+      "$code": {
+        ".write": "auth != null && !data.exists() && newData.exists()",
+        ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 64 && $code.matches(/^[A-Z0-9]{6}$/)"
+      }
+    },
+    "claims": {
+      "$code": {
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && newData.exists()",
+          ".validate": "newData.isString() && newData.val() === root.child('keys').child($code).val()"
+        }
+      }
+    },
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('claims').child($code).child(auth.uid).exists()"
+      }
+    }
+  }
+}
