@@ -16,6 +16,47 @@ const disk = {
 const COMPUTERS = ['Bot 1', 'Bot 2', 'Bot 3'];
 const asGuest = new URLSearchParams(location.search).has('guest'); // ?guest lets a second tab join on the same computer
 
+// ---------- 3D table and sounds ----------
+const feltEl = document.getElementById('felt');
+let table3d = null, no3d = false, demo = null;
+import('./scene.js').then(async m => { table3d = await m.createScene(feltEl); demo = m.demoView(); table3d.ready(); stage(); })
+  .catch(e => { console.warn('3D table is off', e); feltEl.innerHTML = ''; no3d = true; render(); });
+function stage() { // lay the 3D picture exactly under the part of the page that shows the table
+  const el = app.querySelector('.stage'); feltEl.hidden = !el || !table3d;
+  if (!el || !table3d) return;
+  const b = el.getBoundingClientRect();
+  Object.assign(feltEl.style, { left: b.left + scrollX + 'px', top: b.top + scrollY + 'px', width: b.width + 'px', height: b.height + 'px' });
+  const v = S?.v || demo;
+  if (stage.v !== v) { table3d.update(v); stage.v = v; }
+  table3d.resize(Math.round(b.width), Math.round(b.height), S?.v ? (b.width < 700 ? 74 : 58) : 0);
+}
+addEventListener('resize', () => stage());
+let audio;
+addEventListener('pointerdown', () => { try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { /* no sound here */ } }, { passive: true });
+function knock(when = 0, loud = 1) { // two hard tiles touching: a very short burst of filtered noise
+  if (!audio || audio.state !== 'running' || disk.get('mute')) return;
+  const t = audio.currentTime + when, n = Math.floor(audio.sampleRate * .06), buf = audio.createBuffer(1, n, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / n * 14);
+  for (const [freq, q, vol] of [[2300 + Math.random() * 500, 3, .9], [5200, 2, .35], [700, 1.5, .5]]) {
+    const src = audio.createBufferSource(), band = audio.createBiquadFilter(), g = audio.createGain();
+    src.buffer = buf; band.type = 'bandpass'; band.frequency.value = freq; band.Q.value = q; g.gain.value = vol * loud; src.connect(band).connect(g).connect(audio.destination); src.start(t);
+  }
+}
+function chime() {
+  if (!audio || audio.state !== 'running' || disk.get('mute')) return;
+  [523, 659, 784, 1047].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .11; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .7); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .75); });
+}
+const CALLS = { pung: 'Pung!', chow: 'Chow!', kong: 'Kong!', win: 'Win!' };
+function react(before, v) {
+  if (!before || before.tick === v.tick) return;
+  if (v.handNo !== before.handNo) { ui.peek = false; table3d?.resetZoom(); for (let i = 0; i < 9; i++) knock(i * .07 + Math.random() * .03, .35); return; }
+  const e = v.event;
+  if (CALLS[e?.type] && (before.event?.type !== e.type || before.event?.p !== e.p || v.phase === 'over')) {
+    ui.call = { p: e.p, text: CALLS[e.type], until: Date.now() + 1500 }; setTimeout(render, 1550);
+    if (e.type === 'win') chime(); else { knock(); knock(.07, .8); knock(.13, .8); }
+  } else if (v.discards.length > before.discards.length) knock(0, .9);
+}
+
 let H = null, guest = null; // H: this phone runs the game. guest: we joined someone else's.
 let S = null, ui = {}, timers = [];  // S: what we may see { lobby, v, clockAt }
 const every = (ms, f) => timers.push(setInterval(f, ms));
@@ -115,6 +156,7 @@ function receive(m) {
   if (!before || !v || before.tick !== v.tick) { ui.sel = null; ui.sent = false; }
   if (v?.opt && before?.tick !== v.tick) { navigator.vibrate?.(v.opt.win != null ? [80, 60, 80] : 40); }
   document.title = v?.opt ? 'Your turn! Mahjong table' : 'Mahjong table';
+  if (v) react(before, v);
   render(before && v && before.discards.length < v.discards.length);
 }
 function play(a) {
@@ -130,7 +172,7 @@ document.addEventListener('visibilitychange', () => { if ((H && !H.solo) || gues
 function home() {
   const code = net.cleanCode(location.hash.slice(1)), saved = disk.get('host'), solo = disk.get('solo');
   return `<div class="stack-l"><header class="stack">
-    ${hand(['E', 'E', 'E', 'R', 'R', 'R', '1s', '1s', '1s'], 'hero')}
+    <div class="stage hero3d"></div>
     <h1>${code ? 'Your friend saved you a seat' : 'Mahjong night, from anywhere'}</h1>
     <p>Hong Kong rules for up to four friends. Empty seats are played by the computer, and the game counts the points for you.</p></header>
     <form class="sheet stack" data-form="${code ? 'join' : 'host'}">
@@ -169,7 +211,7 @@ const meldHtml = m => `<span class="meld">${m.hidden ? (m.tiles.length ? `<span 
 function result(v) {
   const r = v.result, n = i => esc(v.players[i].name);
   const extra = r.type === 'win' && r.sets ? `<div class="sets">${r.sets.map(x => hand(x.tiles)).join('')}${hand([r.pair, r.pair])}</div>` : r.type === 'win' ? hand(sortTiles(v.players[r.winner].hand), 'shown') : '';
-  return `<section class="sheet bleed stack"><h2>${r.type === 'draw' ? 'Nobody won. The wall is empty.' : `${r.winner === v.seat ? 'You win' : `${n(r.winner)} wins`} with ${r.fan} fan`}</h2>
+  return `<section class="sheet stack"><h2>${r.type === 'draw' ? 'Nobody won. The wall is empty.' : `${r.winner === v.seat ? 'You win' : `${n(r.winner)} wins`} with ${r.fan} fan`}</h2>
     ${r.type === 'win' ? `<p>${r.from == null ? 'Drew' : `${r.from === v.seat ? 'You' : n(r.from)} gave away`} the ${tileName(r.tile).toLowerCase()}${r.from == null ? ' from the wall, so everyone pays.' : '.'}</p>${extra}
     <ul class="list">${r.items.map(i => `<li class="fan"><b>${FAN[i.id].n} <span class="zh soft">${FAN[i.id].zh}</span></b><b class="num">${i.fan}</b><p>${FAN[i.id].w}</p></li>`).join('') || '<li>No patterns, a "chicken hand".</li>'}</ul>${r.raw > r.fan ? `<p>Worth ${r.raw}, but this table stops at ${v.rules.maxFan}.</p>` : ''}` : ''}
     <table><tr><th>Player</th><th>This hand</th><th>Total</th></tr>${v.players.map((p, i) => `<tr><td>${n(i)}</td><td class="${r.deltas[i] < 0 ? 'minus' : r.deltas[i] ? 'plus' : ''}">${signed(r.deltas[i])}</td><td><b>${fmt(p.score)}</b></td></tr>`).join('')}</table>
@@ -184,46 +226,48 @@ function status(v) {
     const what = `${v.last.from === v.seat ? 'You' : name(v.last.from)} ${v.last.robbing ? 'added' : 'discarded'} ${tileName(v.last.tile).toLowerCase()}${v.last.robbing ? ' to a kong' : ''}.`;
     return o ? `${what} Do you want it?` : `${what} Checking if anyone wants it.`;
   }
-  if (o) return ui.sel != null ? `Discard ${tileName(v.hand[ui.sel]).toLowerCase()}? Tap it again.` : 'Your turn. Choose a tile to discard.';
+  if (o) return ui.sel != null ? `Discard ${tileName(v.hand[ui.sel]).toLowerCase()}? Tap it again.` : 'Your turn. Tap a tile to discard.';
   return `${name(v.turn)} is thinking.`;
 }
+const COLORS = ['#d8453e', '#2f7fd1', '#e29a1f', '#8a5bd0'];
+const avatar = (v, i) => `<span class="face" style="--c:${COLORS[i]}">${S.lobby.seats[i].computer ? '<svg viewBox="0 0 24 24"><path d="M12 3v3M6 8h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="9" cy="13" r="1.6" fill="#fff"/><circle cx="15" cy="13" r="1.6" fill="#fff"/></svg>' : esc([...v.players[i].name][0] || '?')}</span>`;
 function table() {
-  const v = S.v, o = ui.sent ? null : v.opt, me = v.players[v.seat], L = S.lobby, over = v.phase === 'over';
-  const who = (p, i) => `<div class="who">${tile(WINDS[(i - v.dealer + 4) % 4])}<span>${esc(i === v.seat ? 'You' : p.name)}</span></div>`;
+  const v = S.v, o = ui.sent ? null : v.opt, L = S.lobby, over = v.phase === 'over';
   const gotAt = v.drawn ? v.hand.lastIndexOf(v.drawn) : -1;
   const order = v.hand.map((t, i) => i).sort((a, b) => (a === gotAt) - (b === gotAt) || tileOrder(v.hand[a]) - tileOrder(v.hand[b]));
-  const rival = k => { const i = (v.seat + k) % 4, p = v.players[i];
-    return `<div class="rival ${v.turn === i && v.phase === 'discard' ? 'on' : ''}">${who(p, i)}<div><b class="num">${fmt(p.score)}</b> ${i === v.dealer ? '<span class="dealer s">Dealer</span>' : ''}</div>
-      <div>${p.count} tiles${L.seats[i].away ? ', away' : ''}</div>${p.melds.length ? `<div class="melds">${p.melds.map(meldHtml).join('')}</div>` : ''}${p.flowers.length ? hand(p.flowers) : ''}</div>`; };
-  const last = v.discards.length - 1;
-  const buttons = [];
+  const call = i => (ui.call?.p === i && Date.now() < ui.call.until ? `<b class="call ${ui.call.text === 'Win!' ? 'big' : ''}">${ui.call.text}</b>` : '');
+  const plate = k => { const i = (v.seat + k) % 4, p = v.players[i];
+    return `<div class="plate p${k} ${v.turn === i && v.phase === 'discard' ? 'on' : ''}">${avatar(v, i)}<span class="tag"><b>${esc(k ? p.name : 'You')}</b><small>${i === v.dealer ? '<i>Dealer</i> ' : ''}${fmt(p.score)}${L.seats[i].away ? ', away' : ''}</small></span>${call(i)}</div>`; };
+  const last = v.discards.length - 1, buttons = [];
   if (o) {
-    if (o.win != null) buttons.push(`<button class="btn main win" data-act="win">Win, ${o.win} fan</button>`);
+    if (o.win != null) buttons.push(`<button class="btn move win" data-act="win">Win, ${o.win} fan</button>`);
     if (v.phase === 'claim') {
       const t = v.last.tile;
-      if (o.kong) buttons.push(`<button class="btn main" data-act="kong">Kong ${hand([t, t, t, t])}</button>`);
-      if (o.pung) buttons.push(`<button class="btn main" data-act="pung">Pung ${hand([t, t, t])}</button>`);
-      (o.chow || []).forEach(r => buttons.push(`<button class="btn main" data-act="chow" data-v="${r.join()}">Chow ${hand(sortTiles([...r, t]))}</button>`));
-      buttons.push('<button class="btn line" data-act="pass">Skip</button>');
+      if (o.kong) buttons.push(`<button class="btn move kong" data-act="kong">Kong ${hand([t, t, t, t])}</button>`);
+      if (o.pung) buttons.push(`<button class="btn move pung" data-act="pung">Pung ${hand([t, t, t])}</button>`);
+      (o.chow || []).forEach(r => buttons.push(`<button class="btn move chow" data-act="chow" data-v="${r.join()}">Chow ${hand(sortTiles([...r, t]))}</button>`));
+      buttons.push('<button class="btn move skip" data-act="pass">Skip</button>');
     } else {
-      o.kongs.forEach(t => buttons.push(`<button class="btn main" data-act="selfkong" data-v="${t}">Kong ${hand([t])}</button>`));
-      if (ui.sel != null) buttons.push(`<button class="btn main" data-act="discard">Discard ${hand([v.hand[ui.sel]])}</button>`);
+      o.kongs.forEach(t => buttons.push(`<button class="btn move kong" data-act="selfkong" data-v="${t}">Kong ${hand([t])}</button>`));
+      if (ui.sel != null) buttons.push(`<button class="btn move throw" data-act="discard">Discard ${hand([v.hand[ui.sel]])}</button>`);
     }
   }
-  const tip = o?.short != null ? `This hand is complete, but it has ${o.short} fan and this table needs ${v.rules.minFan}. Keep building.`
-    : v.waits.length ? `One tile away: ${v.waits.map(w => `${tile(w.t)}${w.enough ? `${w.fan} fan` : `only ${w.fan} fan`}${w.left ? '' : ', none left'}`).join(' ')}` : '';
-  return `<div class="top"><button class="link" data-act="menu">${L.solo ? 'Practice' : net.showCode(L.code)}</button><span><b>${WIND_NAMES[v.round]} round</b>, hand ${v.handNo}</span><span>${v.wall} left</span></div>
-    ${ui.menu ? `<div class="sheet stack"><p>You need ${v.rules.minFan} fan to win at this table.</p><div class="row">${L.solo ? '' : '<button class="btn line" data-act="invite">Send link to friends</button>'}<a class="btn line" href="../#guide" target="_blank" rel="noopener">Learn the points</a><button class="link danger" data-act="leave">Leave table</button></div></div>` : ''}
-    ${guest?.gone ? `<p class="note" role="alert">No signal from ${esc(L.seats[0].name)}'s phone. The game continues when they open the page again.</p>` : H && !H.solo && !H.up ? '<p class="note" role="alert">Your internet dropped. Reconnecting.</p>' : ''}
-    <div class="rivals">${rival(3)}${rival(2)}${rival(1)}</div>
-    ${over ? result(v) : `<div class="pool" aria-label="Discarded tiles">${v.discards.map((d, i) => `<span title="${esc(v.players[d.p].name)}">${tile(d.t, i === last ? `last ${ui.fresh ? 'new' : ''}` : '')}</span>`).join('') || '<p>Discards land here. The player on your left is the only one you can take a run (chow) from.</p>'}</div>
-    <div class="say"><span role="status">${status(v)}</span><span class="clock" data-clock></span></div>
-    ${buttons.length ? `<div class="do">${buttons.join('')}</div>` : ''}`}
-    ${over ? '' : `<section class="me ${v.turn === v.seat && v.phase === 'discard' ? 'on' : ''}" aria-label="Your tiles">
-      <div class="row between"><div class="row">${who(me, v.seat)}${v.seat === v.dealer ? '<span class="dealer s">Dealer</span>' : ''}${me.flowers.length ? `<span class="melds" style="--tw:22px">${me.flowers.map(t => tile(t)).join('')}</span>` : ''}</div><b class="num">${fmt(me.score)}</b></div>
-      ${me.melds.length ? `<div class="melds mymelds">${me.melds.map(meldHtml).join('')}</div>` : ''}
-      <div class="hand mine">${order.map(i => `<button class="tile ${ui.sel === i ? 'sel' : ''} ${i === gotAt ? 'got' : ''}" data-act="tile" data-v="${i}" ${o?.discard ? '' : 'disabled'} aria-label="${tileName(v.hand[i])}${i === gotAt ? ', just drawn' : ''}">${face(v.hand[i])}</button>`).join('')}</div>
-      ${tip ? `<p class="tip">${tip}</p>` : ''}</section>`}`;
+  const tip = o?.short != null ? `Complete, but only ${o.short} fan. This table needs ${v.rules.minFan}.`
+    : v.waits.length ? `Waiting for ${v.waits.map(w => `${tile(w.t)} ${w.enough ? `${w.fan} fan` : `only ${w.fan} fan`}${w.left ? '' : ', none left'}`).join(' ')}` : '';
+  const warn = guest?.gone ? `No signal from ${esc(L.seats[0].name)}'s phone. The game continues when they open the page again.` : H && !H.solo && !H.up ? 'Your internet dropped. Reconnecting.' : '';
+  return `<header class="hud"><button class="chip" data-act="menu" aria-expanded="${!!ui.menu}">Menu</button><span class="chip"><span><b>${WIND_NAMES[v.round]} round</b>, hand ${v.handNo}, ${v.wall} left</span></span></header>
+    ${ui.menu ? `<div class="sheet stack menu"><p>${L.solo ? 'Practice table.' : `Table ${net.showCode(L.code)}.`} You need ${v.rules.minFan} fan to win.</p><div class="row">${L.solo ? '' : '<button class="btn line" data-act="invite">Send link to friends</button>'}<a class="btn line" href="../#guide" target="_blank" rel="noopener">Learn the points</a><button class="btn line" data-act="mute">${disk.get('mute') ? 'Turn sound on' : 'Turn sound off'}</button></div><div class="row between"><button class="link danger" data-act="leave">Leave table</button><button class="link" data-act="menu">Close menu</button></div></div>` : ''}
+    <section class="stage" data-act="zoom" aria-label="Table. ${last >= 0 ? `Last discard: ${tileName(v.discards[last].t)}` : 'No discards yet'}">
+      ${plate(3)}${plate(2)}${plate(1)}
+      ${no3d && !over ? `<div class="pool">${v.players.map((p, i) => (p.melds.length || p.flowers.length ? `<div class="melds" title="${esc(p.name)}">${p.melds.map(meldHtml).join('')}${p.flowers.map(t => tile(t)).join('')}</div>` : '')).join('')}<div class="hand">${v.discards.map((d, i) => tile(d.t, i === last ? 'last' : '')).join('')}</div></div>` : ''}
+    </section>
+    ${warn ? `<p class="note warn" role="alert">${warn}</p>` : ''}
+    <section class="dock ${v.turn === v.seat && v.phase === 'discard' ? 'on' : ''}" aria-label="Your tiles">
+      ${buttons.length ? `<div class="do">${buttons.join('')}</div>` : ''}
+      <div class="bar1">${plate(0)}<div class="say"><span role="status">${over ? '' : status(v)}</span>${tip && !over ? `<span class="tip">${tip}</span>` : ''}</div>${v.last && !over ? tile(v.last.tile, 'peek') : ''}<span class="clock" data-clock></span></div>
+      ${over ? '<div class="row between"><button class="btn move skip" data-act="peek">' + (ui.peek ? 'Show the result' : 'Look at the table') + '</button></div>' : `<div class="hand mine">${order.map(i => `<button class="tile ${ui.sel === i ? 'sel' : ''} ${i === gotAt ? 'got' : ''}" data-act="tile" data-v="${i}" ${o?.discard ? '' : 'disabled'} aria-label="${tileName(v.hand[i])}${i === gotAt ? ', just drawn' : ''}">${face(v.hand[i])}</button>`).join('')}</div>`}
+    </section>
+    ${over && !ui.peek ? `<div class="over">${result(v)}</div>` : ''}`;
 }
 const tileOrder = t => (isBonus(t) ? 99 : 'msp'.indexOf(t[1]) >= 0 && t[1] ? 'msp'.indexOf(t[1]) * 10 + +t[0] : 30 + 'ESWNRGB'.indexOf(t));
 function joining() {
@@ -239,10 +283,12 @@ function render(fresh) {
   const inGame = !!S?.v; ui.screen = inGame ? 'table' : S ? 'lobby' : guest ? 'join' : 'home';
   const details = [...app.querySelectorAll('details')].map(d => d.open), key = ui.screen + (S?.v?.phase === 'over' ? S.v.handNo : ''), same = app.dataset.view === key;
   app.className = inGame ? 'game' : ''; app.dataset.view = key;
+  const scrolled = app.querySelector('.over')?.scrollTop;
   app.innerHTML = { home, lobby, table, join: joining }[ui.screen]();
+  if (scrolled && app.querySelector('.over')) app.querySelector('.over').scrollTop = scrolled;
   if (same) app.querySelectorAll('details').forEach((d, i) => { if (details[i]) d.open = true; }); else scrollTo(0, 0);
   if (mark) app.querySelector(`[data-act="${mark[0]}"]${mark[1] != null ? `[data-v="${CSS.escape(mark[1])}"]` : ''}`)?.focus({ preventScroll: true });
-  clock();
+  stage(); clock();
 }
 function clock() {
   const el = app.querySelector('[data-clock]'); if (!el) return;
@@ -258,7 +304,8 @@ const start = f => f.catch(e => { console.error(e); leave(); render(); toast('Co
 const acts = {
   home: () => { history.replaceState(null, '', location.pathname); render(); },
   solo: () => { ui.solo = true; start(startHost()); }, resumesolo: () => start(startHost(disk.get('solo'))), resume: () => start(startHost(disk.get('host'))),
-  deal: () => deal(), menu: () => { ui.menu = !ui.menu; render(); },
+  deal: () => deal(), menu: () => { ui.menu = !ui.menu; render(); }, zoom: () => table3d?.toggleZoom(), peek: () => { ui.peek = !ui.peek; render(); },
+  mute: () => { disk.set('mute', !disk.get('mute')); render(); },
   leave: () => {
     if (H && !H.solo && H.seats.some(s => s.id) && !confirm('You are the host. If you leave, the game stops for everyone until you continue it.')) return;
     if (guest) { timers.forEach(clearInterval); guest.net?.send({ k: 'bye' }); disk.del('last'); }

@@ -77,5 +77,5 @@ A full Hong Kong mahjong game for up to four friends at `https://YOUR-NAME.githu
 
 ## For developers
 
-No build step. Run locally with `python3 -m http.server`, and test the scoring with `node --test tests/*.test.js`.
+No build step. `play/three.js` is a bundled copy of three.js (MIT) for the 3D table. Run locally with `python3 -m http.server`, and test the scoring with `node --test tests/*.test.js`.
 `js/firebase.js` is a bundled copy of the Firebase web SDK 13.5.1 (Apache 2.0). Fonts: Sofia Sans and Noto Serif TC (SIL Open Font License).
