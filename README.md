@@ -65,7 +65,17 @@ Hong Kong fan, with these defaults: at least 3 fan to win, at most 10, "half spi
 The dealer stays after winning or when nobody wins. Otherwise the deal moves on, and the round wind changes after all four have dealt.
 Groups differ on these numbers, so agree on them before you play. Fan values follow https://en.wikipedia.org/wiki/Hong_Kong_mahjong_scoring_rules and live in `js/scoring.js`.
 
+## Play online (the `play` folder)
+
+A full Hong Kong mahjong game for up to four friends at `https://YOUR-NAME.github.io/REPOSITORY/play/`. No setup needed.
+
+- One person opens a table and sends the link. Bots fill the empty seats, and there is a practice mode against bots only.
+- **The host's phone runs the game.** Keep that page open and the screen on. If it closes, everyone waits until the host opens the page again in the same browser, and then the game continues.
+- If a friend loses connection, a bot plays for them until they return.
+- Messages go through free public relays (listed in `play/relays.js`) that nobody guarantees. All are used at once, so one can fail. They are encrypted: relays and other players cannot read your tiles.
+- The host's phone holds every hand, so a technical host could peek. Pick a host you trust.
+
 ## For developers
 
-No build step. Run locally with `python3 -m http.server`, and test the scoring with `node --test tests/scoring.test.js`.
+No build step. Run locally with `python3 -m http.server`, and test the scoring with `node --test tests/*.test.js`.
 `js/firebase.js` is a bundled copy of the Firebase web SDK 13.5.1 (Apache 2.0). Fonts: Sofia Sans and Noto Serif TC (SIL Open Font License).

@@ -73,7 +73,13 @@ function isNineGates(tiles, c) {
     [3, 1, 1, 1, 1, 1, 1, 1, 3].every((n, i) => c[i + 1 + s] >= n);
 }
 
-/** ctx: { seat 0-3, round 0-3, self, concealed, pairWait, special: [] } */
+// Sets already laid on the table can't be regrouped, so a split must contain each of them.
+function keepsMelds(sets, melds) {
+  const left = sets.map(s => s.type + s.tiles.join());
+  return melds.every(m => { const i = left.indexOf(m.type + m.tiles.join()); if (i < 0) return false; left.splice(i, 1); return true; });
+}
+
+/** ctx: { seat 0-3, round 0-3, self, concealed, pairWait, special: [], melds: [] (sets on the table), quick (skip hints) } */
 export function scoreHand(allTiles, ctx = {}, rulesIn = {}) {
   const rules = { ...DEFAULT_RULES, ...rulesIn };
   const special = new Set(ctx.special || []);
@@ -129,9 +135,11 @@ export function scoreHand(allTiles, ctx = {}, rulesIn = {}) {
   };
 
   if (isThirteenOrphans(tiles, c)) add([], [['thirteenOrphans', 13]], null, null, true);
-  if (rules.sevenPairs && isSevenPairs(tiles, c)) add([['sevenPairs', 4], ...suitItems()], [], null, null, true);
+  const melds = ctx.melds || [];
+  if (rules.sevenPairs && !melds.length && isSevenPairs(tiles, c)) add([['sevenPairs', 4], ...suitItems()], [], null, null, true);
 
   for (const { sets, pair } of splits(tiles)) {
+    if (!keepsMelds(sets, melds)) continue;
     const items = [], limits = [];
     const big = sets.filter(s => s.type !== 'chow').map(s => s.tiles[0]);
     const all3 = big.length === 4;
@@ -162,7 +170,7 @@ export function scoreHand(allTiles, ctx = {}, rulesIn = {}) {
   if (!options.length) {
     const pairs = isSevenPairs(tiles, c);
     return fail('nowin', pairs ? 'This is Seven Pairs, which is switched off in your house rules.' : 'These tiles do not make 4 sets and a pair, so this is not a win.',
-      { suspects: pairs ? [] : suspects(tiles, rules) });
+      { suspects: pairs || ctx.quick ? [] : suspects(tiles, rules) });
   }
   const best = options.sort((a, b) => b.raw - a.raw)[0];
   const fan = Math.min(best.raw, rules.maxFan);

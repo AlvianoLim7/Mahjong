@@ -50,7 +50,7 @@ function home() {
       <a class="grow" href="#r/${r.code}">${store.live ? `<b>${r.code}</b><br><span class="soft small">${esc(r.names)}</span>` : `<b>${esc(r.names)}</b><br><span class="soft small">Last opened ${day(r.seen)}</span>`}</a>
       <button class="link" data-act="forget" data-v="${r.code}" aria-label="Remove room ${r.code}">Remove</button></li>`).join('')}</ul></section>` : ''}
     <section class="row">
-      <a class="btn line grow" href="#practice">Count one hand</a><a class="btn line grow" href="#guide">Learn the points</a>
+      <a class="btn line grow" href="play/">Play online</a><a class="btn line grow" href="#practice">Count one hand</a><a class="btn line grow" href="#guide">Learn the points</a>
     </section>
   </div>`;
 }
