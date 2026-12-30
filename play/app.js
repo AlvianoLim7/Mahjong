@@ -75,7 +75,9 @@ function fromFriend(id, m) {
   const s = H.seats[i]; s.seen = Date.now();
   if (m.k === 'bye') { H.seats[i] = {}; toast(`${s.name} left. The computer takes over.`); return changed(); }
   if (m.k === 'act' && H.G && m.tick === H.G.tick && E.act(H.G, i, m.a)) return changed();
-  if (m.rev !== H.rev) H.net.send(id, packFor(i));
+  // Always answer, and take a step: browsers slow down timers in a background tab, but not messages.
+  H.net.send(id, m.rev !== H.rev ? packFor(i) : { ok: true });
+  hostTick();
 }
 const deal = () => { H.G ||= E.newGame(H.seats.map((_, i) => seatName(i)), H.rules); H.G.rules = { ...H.rules }; E.startHand(H.G); H.deadline = null; changed(); };
 
@@ -90,9 +92,10 @@ async function startGuest(code) {
   render();
   g.net = await net.join(code, me, {
     onChange: n => { g.up = n; if (!S) render(); },
-    onHost: first => { g.heard = Date.now(); if (first) hi(); },
+    onHost: first => { g.heard = Date.now(); if (g.gone) hostGone(); if (first) hi(); },
     onMessage: m => {
       if (guest !== g) return;
+      if (m.ok) return;
       if (m.full) { g.full = true; return render(); }
       if (m.rev < g.rev) return;
       g.rev = m.rev; if (g.pending && (m.v?.tick !== g.pending.tick || !m.v.opt)) { g.pending = null; ui.sent = false; }
