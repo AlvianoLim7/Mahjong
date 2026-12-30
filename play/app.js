@@ -1,13 +1,13 @@
-import * as E from './engine.js';
-import { decide, advise } from './bot.js';
-import * as sound from './sound.js';
-import { ideas } from './plan.js';
-import { SAY, FACES, THROW, GROUPS, moodOf, known } from './emotes.js';
-import { morph } from './morph.js';
-import { portrait, robot, COUNT } from './people.js';
-import * as net from './net.js';
-import { tile, hand, face, showNumbers } from '../js/tiles.js';
-import { FAN, WINDS, WIND_NAMES, DEFAULT_RULES, tileName, sortTiles, tableValue } from '../js/scoring.js';
+import * as E from './engine.js?v=myajdxl7';
+import { decide, advise } from './bot.js?v=myajdxl7';
+import * as sound from './sound.js?v=myajdxl7';
+import { ideas } from './plan.js?v=myajdxl7';
+import { SAY, FACES, THROW, GROUPS, moodOf, known } from './emotes.js?v=myajdxl7';
+import { morph } from './morph.js?v=myajdxl7';
+import { portrait, robot, COUNT } from './people.js?v=myajdxl7';
+import * as net from './net.js?v=myajdxl7';
+import { tile, hand, face, showNumbers } from '../js/tiles.js?v=myajdxl7';
+import { FAN, WINDS, WIND_NAMES, DEFAULT_RULES, tileName, sortTiles, tableValue } from '../js/scoring.js?v=myajdxl7';
 
 const app = document.getElementById('app'), toastEl = document.getElementById('toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -24,7 +24,7 @@ const asGuest = new URLSearchParams(location.search).has('guest'); // ?guest let
 // ---------- 3D table and sounds ----------
 const feltEl = document.getElementById('felt');
 let table3d = null, no3d = false, demo = null;
-import('./scene.js').then(async m => { table3d = await m.createScene(feltEl); demo = m.demoView(); table3d.onCue(onCue); table3d.ready(); stage(); })
+import('./scene.js?v=myajdxl7').then(async m => { table3d = await m.createScene(feltEl); demo = m.demoView(); table3d.onCue(onCue); table3d.ready(); stage(); })
   .catch(e => { console.warn('3D table is off', e); feltEl.innerHTML = ''; no3d = true; render(); });
 // Deep colours that real sets come in: they stand out on green felt and never glare.
 const BACKS = ['#1d7a74', '#7d2436', '#22437f', '#7c4a22', '#5a3673', '#3a4a5e', '#9a4527'];

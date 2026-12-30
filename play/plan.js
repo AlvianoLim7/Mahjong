@@ -1,5 +1,5 @@
 // "Hand ideas": which winning hands your tiles could become, what fits and what is missing.
-import { PLAY_TILES, WINDS, DRAGONS, SUITS, sortTiles, tableValue } from '../js/scoring.js';
+import { PLAY_TILES, WINDS, DRAGONS, SUITS, sortTiles, tableValue } from '../js/scoring.js?v=myajdxl7';
 const memo = new Map();
 // Every useful way to split one suit. Keeps, for each number of finished sets, the split with the most half-finished sets.
 function suit(c, name, runs, pungs) {

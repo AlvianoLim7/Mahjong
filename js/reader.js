@@ -1,7 +1,7 @@
 // Sends a photo to an AI service and gets back a list of tiles.
 // The key stays in this browser. It is only sent to Google or Anthropic, whichever it belongs to.
-import { ALL_TILES } from './scoring.js';
-import { disk } from './store.js';
+import { ALL_TILES } from './scoring.js?v=myajdxl7';
+import { disk } from './store.js?v=myajdxl7';
 
 export const CLAUDE_MODEL = 'claude-sonnet-5-6';
 export const getKey = () => disk.get('aiKey', '');

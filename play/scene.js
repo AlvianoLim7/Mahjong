@@ -1,7 +1,7 @@
 // The 3D table. It only draws what view() from engine.js says this player may see.
-import * as T from './three.js';
-import { face } from '../js/tiles.js';
-import { ALL_TILES } from '../js/scoring.js';
+import * as T from './three.js?v=myajdxl7';
+import { face } from '../js/tiles.js?v=myajdxl7';
+import { ALL_TILES } from '../js/scoring.js?v=myajdxl7';
 
 const W = 1, H = 1.36, D = .8, COLS = 8, ROWS = 6, CW = 192, CH = 256, MAX = 220;
 const IVORY = '#fffaf0', JADE = '#1d7a74';

@@ -1,8 +1,8 @@
-import * as R from './scoring.js';
-import { tile, hand, face, showNumbers } from './tiles.js';
+import * as R from './scoring.js?v=myajdxl7';
+import { tile, hand, face, showNumbers } from './tiles.js?v=myajdxl7';
 showNumbers(true);
-import * as store from './store.js';
-import { getKey, setKey, shrink, readTiles } from './reader.js';
+import * as store from './store.js?v=myajdxl7';
+import { getKey, setKey, shrink, readTiles } from './reader.js?v=myajdxl7';
 
 const app = document.getElementById('app'), toastEl = document.getElementById('toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

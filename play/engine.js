@@ -1,5 +1,5 @@
 // Hong Kong mahjong: dealing, turns, claims and scoring. The host's browser runs this for everyone.
-import { scoreHand, payments, nextDeal, sortTiles, isBonus, PLAY_TILES, BONUS_TILES, DEFAULT_RULES } from '../js/scoring.js';
+import { scoreHand, payments, nextDeal, sortTiles, isBonus, PLAY_TILES, BONUS_TILES, DEFAULT_RULES } from '../js/scoring.js?v=myajdxl7';
 
 const randomBelow = n => { // no bias, unlike "% n"
   const max = Math.floor(2 ** 32 / n) * n, b = new Uint32Array(1);
