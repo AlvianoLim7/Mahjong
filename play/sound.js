@@ -1,7 +1,10 @@
 // All music and sounds are made here with Web Audio. No recordings are used.
-const pref = { get: k => { try { return localStorage.getItem('mjo:off-' + k) !== '1'; } catch { return true; } }, set: (k, on) => { try { localStorage.setItem('mjo:off-' + k, on ? '' : '1'); } catch { /* not saved */ } } };
-export const on = { music: pref.get('music'), fx: pref.get('fx') };
-let ac, fx, music, room, timer, nextAt = 0, step = 0, tune = null, playing = false;
+const read = (k, d) => { try { const v = localStorage.getItem('mjo:vol-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const old = k => { try { return localStorage.getItem('mjo:off-' + k) === '1' ? 0 : null; } catch { return null; } };
+export const level = { music: read('music', old('music') ?? 45), fx: read('fx', old('fx') ?? 80), voice: read('voice', old('fx') ?? 90) }; // 0 to 100
+export let tongue = read('tongue', 'en');
+const loud = k => (level[k] / 100) ** 1.6; // ears hear loudness in steps, not evenly
+let wanted = false, spoke = false, ac, fx, music, room, timer, nextAt = 0, step = 0, tune = null, playing = false;
 const NOTES = [0, 2, 4, 7, 9]; // pentatonic scale
 const pitch = n => 146.83 * 2 ** ((NOTES[((n % 5) + 5) % 5] + 12 * Math.floor(n / 5)) / 12);
 const strings = new Map();
@@ -11,12 +14,13 @@ export function unlock() {
     if (!ac) {
       ac = new (window.AudioContext || window.webkitAudioContext)();
       const out = ac.createDynamicsCompressor(); out.connect(ac.destination);
-      fx = ac.createGain(); fx.gain.value = .9; fx.connect(out); music = ac.createGain(); music.gain.value = 0; music.connect(out);
+      fx = ac.createGain(); fx.gain.value = loud('fx'); fx.connect(out); music = ac.createGain(); music.gain.value = 0; music.connect(out);
       room = ac.createConvolver(); const n = ac.sampleRate * 1.8, b = ac.createBuffer(2, n, ac.sampleRate);
       for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3.2; }
       room.buffer = b; const wet = ac.createGain(); wet.gain.value = .22; room.connect(wet).connect(music);
     }
     if (ac.state === 'suspended' && !document.hidden) ac.resume();
+    if (!spoke) { spoke = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } // iPhones only speak after a tap
   } catch { /* no sound on this device */ }
 }
 const live = () => ac && ac.state === 'running';
@@ -56,9 +60,9 @@ function schedule() {
   }
 }
 export function musicOn(want) {
-  playing = want && on.music; clearInterval(timer);
+  wanted = want; playing = want && level.music > 0; clearInterval(timer);
   if (!ac) return;
-  music.gain.cancelScheduledValues(ac.currentTime); music.gain.setTargetAtTime(playing ? .5 : 0, ac.currentTime, .4);
+  music.gain.cancelScheduledValues(ac.currentTime); music.gain.setTargetAtTime(playing ? loud('music') * 1.15 : 0, ac.currentTime, .15);
   if (playing) timer = setInterval(schedule, 250);
 }
 document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });
@@ -74,24 +78,56 @@ function tone(at, from, to, len, vol, type = 'sine') {
 const knock = (at, vol = 1) => { noise(at, .06, 2300 + Math.random() * 500, 3, .9 * vol); noise(at, .05, 5200, 2, .35 * vol); noise(at, .07, 700, 1.5, .5 * vol); };
 const drum = (at, vol = .9) => { tone(at, 170, 62, .34, vol); noise(at, .05, 900, 1, .4 * vol); };
 const gong = (at, vol = .3) => [1, 1.48, 2.05, 2.67, 3.4, 4.3].forEach((k, i) => tone(at, 118 * k * 1.01, 118 * k, 2.6 - i * .3, vol / (i + 1)));
-function say(text, plain) {
+let talk = 0;
+function speak(text, langs, rate = 1.15) {
+  if (!level.voice) return;
   try {
-    const all = speechSynthesis.getVoices(), v = all.find(x => /^(zh[-_]HK|yue)/i.test(x.lang)) || all.find(x => /^zh/i.test(x.lang)), u = new SpeechSynthesisUtterance(v ? text : plain);
-    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US'; u.rate = 1.15; u.pitch = 1.1; u.volume = 1; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    const all = speechSynthesis.getVoices(); let v; for (const l of langs) if ((v = all.find(x => x.lang.replace('_', '-').toLowerCase().startsWith(l)))) break;
+    const u = new SpeechSynthesisUtterance(text); if (v) u.voice = v; u.lang = v?.lang || langs[0]; u.rate = rate; u.pitch = 1.08; u.volume = loud('voice');
+    speechSynthesis.cancel(); clearTimeout(talk); talk = setTimeout(() => speechSynthesis.speak(u), 30); // some browsers drop speech right after cancel
   } catch { /* no voice on this device */ }
 }
+export const TONGUES = { id: 'Indonesia', en: 'English', zh: 'Mandarin' };
+const VOICES = { id: ['id-id', 'id', 'ms'], en: ['en-us', 'en'], zh: ['zh-cn', 'cmn', 'zh-tw', 'zh-hans', 'zh'] };
+export const hasVoice = t => { try { return speechSynthesis.getVoices().some(x => VOICES[t].some(l => x.lang.replace('_', '-').toLowerCase().startsWith(l))); } catch { return false; } };
+// Chinese text needs a Chinese voice. Without one, say it in English instead of staying silent.
+const say = words => { const t = tongue === 'zh' && !hasVoice('zh') ? 'en' : tongue; speak(words[t], [...VOICES[t], ...(t === 'id' ? VOICES.en : [])], t === 'zh' ? 1.05 : 1.2); };
+export function sayTile(t) {
+  const i = +t[0] - 1, suit = t[1], k = 'ESWNRGB'.indexOf(t);
+  if (!suit) return say({ en: ['East wind', 'South wind', 'West wind', 'North wind', 'Red dragon', 'Green dragon', 'White dragon'][k], id: ['Angin timur', 'Angin selatan', 'Angin barat', 'Angin utara', 'Naga merah', 'Naga hijau', 'Naga putih'][k], zh: ['东风', '南风', '西风', '北风', '红中', '发财', '白板'][k] });
+  say({ en: `${i + 1} ${{ m: 'character', s: 'bamboo', p: i ? 'dots' : 'dot' }[suit]}`, id: `${['Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan'][i]} ${{ m: 'wan', s: 'bambu', p: 'titik' }[suit]}`, zh: '一二三四五六七八九'[i] + { m: '万', s: '条', p: '筒' }[suit] });
+}
+export const sayIndonesian = text => speak(text, ['id-id', 'id', 'ms', 'en'], 1.05);
 const FX = {
   tile: t => knock(t, .9), pick: t => noise(t, .03, 3800, 3, .25), draw: t => knock(t, .35),
   deal: t => { for (let i = 0; i < 26; i++) knock(t + i * .045 + Math.random() * .03, .22 + Math.random() * .22); },
   turn: t => { tone(t, 880, 880, .25, .12, 'triangle'); tone(t + .1, 1318, 1318, .4, .12, 'triangle'); },
   go: t => { drum(t); drum(t + .18, .6); drum(t + .32); gong(t + .32, .16); },
-  pung: t => { drum(t); [0, .07, .14].forEach(d => knock(t + d, 1)); pluck(10, t + .05, .5, fx, false); pluck(12, t + .1, .5, fx, false); say('碰', 'Pong!'); },
-  chow: t => { [0, .08, .16].forEach((d, i) => { knock(t + d, .8); pluck(8 + i * 2, t + d, .55, fx, false); }); say('上', 'Chow!'); },
-  kong: t => { drum(t); drum(t + .12); [0, .06, .12, .18].forEach(d => knock(t + d, 1)); gong(t + .1, .3); say('槓', 'Kong!'); },
-  win: t => { gong(t, .3); drum(t); [5, 7, 9, 10, 12, 14, 15, 17, 20].forEach((n, i) => pluck(n, t + .1 + i * .085, .6, fx, false)); [0, .25, .5, .62, .75].forEach(d => drum(t + .9 + d, .7)); say('食糊', 'Mahjong!'); },
+  pung: t => { drum(t); [0, .07, .14].forEach(d => knock(t + d, 1)); pluck(10, t + .05, .5, fx, false); pluck(12, t + .1, .5, fx, false); say({ zh: '碰', id: 'Pong!', en: 'Pong!' }); },
+  chow: t => { [0, .08, .16].forEach((d, i) => { knock(t + d, .8); pluck(8 + i * 2, t + d, .55, fx, false); }); say({ zh: '吃', id: 'Chow!', en: 'Chow!' }); },
+  kong: t => { drum(t); drum(t + .12); [0, .06, .12, .18].forEach(d => knock(t + d, 1)); gong(t + .1, .3); say({ zh: '杠', id: 'Kong!', en: 'Kong!' }); },
+  win: t => { gong(t, .3); drum(t); [5, 7, 9, 10, 12, 14, 15, 17, 20].forEach((n, i) => pluck(n, t + .1 + i * .085, .6, fx, false)); [0, .25, .5, .62, .75].forEach(d => drum(t + .9 + d, .7)); say({ zh: '胡了', id: 'Mahjong! Menang!', en: 'Mahjong!' }); },
   lose: t => [10, 9, 7, 5].forEach((n, i) => pluck(n, t + i * .22, .45, fx, false)),
   tick: t => noise(t, .03, 1500, 6, .5),
+  dice: t => { [0, .06, .13, .17, .26, .31, .42, .5, .63, .8, .98, 1.12].forEach((d, i) => { noise(t + d, .035, 3300 + Math.random() * 1500, 5, .8 - i * .045); tone(t + d, 420, 190, .05, .16); }); },
+  hand4: t => { for (let i = 0; i < 4; i++) knock(t + i * .022, .3); },
+  // Reactions
+  lama: t => { for (let i = 0; i < 4; i++) { tone(t + i * .22, i % 2 ? 900 : 1250, i % 2 ? 850 : 1200, .07, .4, 'square'); } },
+  laugh: t => [0, .14, .28, .42, .58].forEach((d, i) => { tone(t + d, 520 - i * 45, 330 - i * 30, .12, .32, 'sawtooth'); noise(t + d, .06, 1700, 2, .3); }),
+  mad: t => { tone(t, 95, 60, .6, .55, 'sawtooth'); tone(t + .03, 142, 88, .5, .3, 'square'); noise(t + .15, .55, 5200, 1, .5, 5); },
+  cry: t => [0, .32, .64].forEach(d => tone(t + d, 760, 420, .3, .28, 'triangle')), cool: t => [0, .1, .2].forEach((d, i) => pluck(5 + i * 5, t + d, .5, fx, false)),
+  yawn: t => { tone(t, 260, 430, .5, .25, 'triangle'); tone(t + .4, 430, 150, .7, .25, 'triangle'); }, shock: t => { tone(t, 300, 1400, .28, .3, 'sawtooth'); drum(t + .3, .8); },
+  think: t => [0, .25].forEach((d, i) => tone(t + d, 620 + i * 210, 640 + i * 210, .16, .22, 'triangle')), love: t => [0, .1, .2, .3].forEach((d, i) => tone(t + d, 700 + i * 180, 720 + i * 180, .3, .16)),
+  pop: t => { tone(t, 380, 880, .1, .3); }, whoosh: t => noise(t, .35, 1100, .7, .5, 4),
+  hitPoke: t => { [0, .13].forEach(d => tone(t + d, 240, 620, .13, .5, 'triangle')); }, hitPoop: t => { tone(t, 150, 60, .35, .55, 'sawtooth'); noise(t + .05, .3, 380, .9, 1, 6); },
+  hitTile: t => { knock(t, 1.2); knock(t + .05, 1); tone(t, 1500, 700, .12, .25); }, hitTomato: t => { noise(t, .22, 520, .8, 1.3, 9); tone(t, 190, 70, .18, .5); },
+  hitSandal: t => { noise(t, .09, 1500, .9, 1.6, 10); drum(t, .6); tone(t + .1, 900, 300, .25, .18, 'square'); }, hitWater: t => { noise(t, .5, 1900, .6, .8, 5); [0, .1, .2].forEach(d => tone(t + .12 + d, 500 + d * 900, 1100 + d * 900, .08, .2)); },
+  hitRose: t => [0, .09, .18, .27].forEach((d, i) => pluck(10 + i * 2, t + d, .5, fx, false)), hitChicken: t => [0, .13, .26, .36].forEach((d, i) => tone(t + d, i === 3 ? 700 : 520, i === 3 ? 1150 : 640, i === 3 ? .34 : .09, .3, 'sawtooth')),
 };
-export const play = name => { if (live() && on.fx) FX[name]?.(ac.currentTime + .01); };
-export function toggle(which) { on[which] = !on[which]; pref.set(which, on[which]); if (which === 'music') { unlock(); musicOn(on.music); } return on[which]; }
+export const play = name => { if (live() && level.fx) FX[name]?.(ac.currentTime + .01); };
+export function setLevel(k, v) {
+  level[k] = v; try { localStorage.setItem('mjo:vol-' + k, v); } catch { /* not saved */ }
+  if (ac && k === 'fx') fx.gain.setTargetAtTime(loud('fx'), ac.currentTime, .03); if (k === 'music') { unlock(); musicOn(wanted); }
+}
+export function setTongue(v) { tongue = v; try { localStorage.setItem('mjo:vol-tongue', JSON.stringify(v)); } catch { /* not saved */ } }
 try { speechSynthesis.getVoices(); } catch { /* fine */ }

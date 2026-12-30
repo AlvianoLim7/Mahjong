@@ -1,6 +1,6 @@
 // Computer player. It only looks at its own hand and what is on the table.
 import { options, seatWind } from './engine.js';
-import { PLAY_TILES, WINDS, DRAGONS, SUITS, tileName } from '../js/scoring.js';
+import { WINDS, DRAGONS, SUITS, tileName } from '../js/scoring.js';
 
 const memo = new Map();
 // For one suit: the most half-finished sets possible for each number of finished sets, with and without a pair.
@@ -25,10 +25,12 @@ function block(c, runs) {
   return best;
 }
 /** How many tiles away from ready: 0 = ready, -1 = complete. */
+const far = new Map();
 export function distance(tiles, melds, runs = true) {
-  const c = Object.fromEntries(PLAY_TILES.map(t => [t, 0])); tiles.forEach(t => c[t]++);
-  const blocks = ['m', 's', 'p'].map(s => block([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => c[n + s]), runs));
-  blocks.push(block([...WINDS, ...DRAGONS].map(t => c[t]), false));
+  const c = [[0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]];
+  for (const t of tiles) { if (t.length === 1) c[3]['ESWNRGB'.indexOf(t)]++; else c['msp'.indexOf(t[1])][t[0] - 1]++; }
+  const key = c.map(x => x.join('')).join('|') + melds + runs; if (far.has(key)) return far.get(key); // the same hands come up again and again
+  const blocks = c.map((x, i) => block(x, runs && i < 3));
   let state = [[0, -1, -1, -1, -1], [-1, -1, -1, -1, -1]];
   for (const b of blocks) {
     const next = [Array(5).fill(-1), Array(5).fill(-1)];
@@ -40,6 +42,8 @@ export function distance(tiles, melds, runs = true) {
   let best = 8;
   for (let p = 0; p < 2; p++) for (let m = 0; m + melds <= 4; m++) if (state[p][m] >= 0)
     best = Math.min(best, 8 - 2 * (m + melds) - Math.min(state[p][m], 4 - melds - m) - p);
+  if (far.size > 20000) far.clear();
+  far.set(key, best);
   return best;
 }
 

@@ -21,7 +21,7 @@ export const newGame = (names, rules = {}) => ({
 export function startHand(G, wall = shuffledWall(G.rules)) {
   if (G.result) Object.assign(G, nextDeal([{ ...G.result, dealer: G.dealer, round: G.round }]));
   Object.assign(G, { handNo: G.handNo + 1, wall: [...wall], hands: [[], [], [], []], melds: [[], [], [], []], flowers: [[], [], [], []],
-    discards: [], last: null, can: {}, claims: {}, result: null, chain: 0, calls: 0, event: null, ready: {} });
+    discards: [], last: null, can: {}, claims: {}, result: null, chain: 0, calls: 0, event: null, ready: {}, dice: [1, 2, 3].map(() => randomBelow(6) + 1) });
   for (let i = 0; i < 4; i++) { const p = (G.dealer + i) % 4; G.hands[p] = G.wall.splice(0, i ? 13 : 14); }
   for (let i = 0; i < 4; i++) {
     const p = (G.dealer + i) % 4;
@@ -149,6 +149,7 @@ function afterKong(G, p) {
 
 /** Plays action a for player p. Returns false, and changes nothing, if it isn't allowed. */
 export function act(G, p, a) {
+  if (G.phase === 'arrange' && a?.type === 'unready' && G.ready[p]) { G.ready[p] = false; return true; }
   const o = options(G, p);
   if (!o || !a) return false;
   if (G.phase === 'arrange') {
@@ -191,9 +192,17 @@ export function waits(G, p) {
   if (!G.hands || G.hands[p].length % 3 !== 1 || G.phase === 'over' || G.phase === 'arrange') return [];
   const seen = [...G.hands.flatMap((h, i) => (i === p ? h : [])), ...G.melds.flat().filter(m => !m.hidden).flatMap(m => m.tiles),
     ...G.melds[p].filter(m => m.hidden).flatMap(m => m.tiles), ...G.discards.map(d => d.t)];
+  const key = [p, G.hands[p], G.melds[p].map(m => m.type + m.tiles), G.flowers[p], G.dealer, G.round, !G.wall.length].join('/');
+  if (waited.get(p)?.key !== key) waited.set(p, { key, out: ready(G, p) }); // your hand only changes on your own turn
+  return waited.get(p).out.map(x => ({ ...x, left: 4 - count(seen, x.t) })).filter(x => x.left >= 0);
+}
+const waited = new Map();
+function ready(G, p) {
+  const own = [...G.hands[p], ...G.melds[p].flatMap(m => m.tiles)], kinds = new Set(G.hands[p].flatMap(t => (t[1] ? [-2, -1, 0, 1, 2].map(d => +t[0] + d + t[1]) : [t])));
+  const orphans = !G.melds[p].length && G.hands[p].every(t => !t[1] || '19'.includes(t[0]));
   const was = G.last; G.last = null; // judge as an ordinary discard
-  const out = PLAY_TILES.filter(t => count(seen, t) < 4).map(t => ({ t, s: check(G, p, t) })).filter(x => x.s.ok)
-    .map(x => ({ t: x.t, fan: x.s.fan, enough: x.s.enough, left: 4 - count(seen, x.t) }));
+  const out = PLAY_TILES.filter(t => (orphans || kinds.has(t)) && count(own, t) < 4).map(t => ({ t, s: check(G, p, t) })).filter(x => x.s.ok)
+    .map(x => ({ t: x.t, fan: x.s.fan, enough: x.s.enough }));
   G.last = was;
   return out;
 }
@@ -202,7 +211,7 @@ export function waits(G, p) {
 export function view(G, p) {
   const over = G.phase === 'over';
   return {
-    seat: p, tick: G.tick, phase: G.phase, turn: G.turn, dealer: G.dealer, round: G.round, handNo: G.handNo, wall: G.wall.length, rules: G.rules,
+    seat: p, tick: G.tick, phase: G.phase, turn: G.turn, dealer: G.dealer, round: G.round, dice: G.dice, handNo: G.handNo, wall: G.wall.length, rules: G.rules,
     hand: G.hands[p], drawn: G.turn === p ? G.drawn : null, discards: G.discards, last: G.phase === 'claim' ? G.last : null, event: G.event,
     opt: options(G, p), waits: waits(G, p), result: G.result, history: G.history, length: G.length, final: over && G.length > 0 && G.history.length >= G.length,
     players: G.names.map((name, i) => ({ name, score: G.scores[i], count: G.hands[i].length, ready: !!G.ready[i], flowers: G.flowers[i], hand: over ? sortTiles(G.hands[i]) : null,

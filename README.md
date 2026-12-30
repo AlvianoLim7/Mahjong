@@ -70,7 +70,9 @@ Groups differ on these numbers, so agree on them before you play. Fan values fol
 A full Hong Kong mahjong game for up to four friends at `https://YOUR-NAME.github.io/REPOSITORY/play/`. No setup needed.
 
 - Tiles are dealt unsorted. Everyone gets time to arrange them by dragging, then taps **I'm ready**. Drag a tile onto the table to discard it.
-- Tips suggest a move and say why. Turn tips, music, sounds and small tile numbers on or off in **Menu**.
+- Tips suggest a move and say why. Change the music, effects and voice volume in **Menu**.
+- The bulb button shows hands you could aim for, with the tiles you still need. The smiley button sends reactions or throws things at a player.
+- Between rounds, the next one starts when everyone is ready, or 15 seconds after the first person is.
 - Every round ends with an explanation of the points, and the game ends with a ranking and a round-by-round table.
 - Off a discard, only the discarder pays. On a self-draw, each of the other three pays half the table value.
 - One person opens a table and sends the link. Bots fill the empty seats, and there is a practice mode against bots only.

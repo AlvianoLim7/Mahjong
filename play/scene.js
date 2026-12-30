@@ -49,12 +49,13 @@ const UP = new T.Quaternion().setFromAxisAngle(X, -Math.PI / 2), DOWN = new T.Qu
 const place = (k, x, y, z, pose, s) => ({ p: new T.Vector3(x, y, z).applyQuaternion(seatQ[k]), q: seatQ[k].clone().multiply(pose), s });
 
 // Where every tile lies. k: 0 = me, 1 = right, 2 = across, 3 = left.
-function layout(v) {
+function layout(v, whole = false) {
   const out = [], rel = p => (p - v.seat + 4) % 4, over = v.phase === 'over';
   const add = (key, t, pose, extra) => out.push({ key, t, ...pose, ...extra });
   const total = v.rules.flowers ? 144 : 136, perSide = total / 4, S = .72;
-  for (let i = total - v.wall; i < total; i++) {
-    const j = (i + perSide * (4 - rel(v.dealer))) % total, k = 3 - Math.floor(j / perSide), n = j % perSide, st = Math.floor(n / 2);
+  const sum = v.dice ? v.dice.reduce((a, b) => a + b) : 0, start = (perSide * (4 - rel(v.dealer) + (sum ? (sum - 1) % 4 : 0)) + sum * 2) % total; // the dice decide where the wall opens
+  for (let i = whole ? 0 : total - v.wall; i < total; i++) {
+    const j = (i + start) % total, k = 3 - Math.floor(j / perSide), n = j % perSide, st = Math.floor(n / 2);
     add('w' + i, null, place(k, (st - (perSide / 2 - 1) / 2) * W * S * 1.01, D * S * (n % 2 ? .5 : 1.5), 10.65, DOWN, S));
   }
   const seen = [0, 0, 0, 0], SD = 1.4;
@@ -87,36 +88,37 @@ function layout(v) {
 
 export async function createScene(host) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+  let sharp = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.75 : 2); renderer.setPixelRatio(sharp); renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = T.PCFShadowMap;
   renderer.toneMapping = T.NeutralToneMapping; renderer.toneMappingExposure = 1; host.append(renderer.domElement);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(28, 1, 1, 200);
   const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromScene(new T.RoomEnvironment(), .04).texture; scene.environmentIntensity = .3;
   scene.add(new T.HemisphereLight('#fff4e0', '#1d3a31', .55));
-  const lamp = new T.DirectionalLight('#ffeed2', 2.3); lamp.position.set(-9, 24, 7); lamp.castShadow = true; lamp.shadow.mapSize.set(2048, 2048);
+  const lamp = new T.DirectionalLight('#ffeed2', 2.3); lamp.position.set(-9, 24, 7); lamp.castShadow = true; const phone = matchMedia('(pointer: coarse)').matches; lamp.shadow.mapSize.setScalar(phone ? 1024 : 2048);
   Object.assign(lamp.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 5, far: 50 }); lamp.shadow.bias = -.0006; lamp.shadow.normalBias = .03; lamp.shadow.radius = 5; scene.add(lamp);
 
-  const felt = new T.Mesh(new T.PlaneGeometry(27, 27), new T.MeshStandardMaterial({ map: texture(speckle('#0f5c49', 20), 7), roughness: 1, envMapIntensity: .2 }));
+  const felt = new T.Mesh(new T.PlaneGeometry(27, 27), new T.MeshLambertMaterial({ map: texture(speckle('#0f5c49', 20), 7) }));
   felt.rotation.x = -Math.PI / 2; felt.receiveShadow = true; scene.add(felt);
   const rounded = (P, h, r) => { const s = new P(); s.moveTo(-h + r, -h); s.lineTo(h - r, -h); s.quadraticCurveTo(h, -h, h, -h + r); s.lineTo(h, h - r); s.quadraticCurveTo(h, h, h - r, h); s.lineTo(-h + r, h); s.quadraticCurveTo(-h, h, -h, h - r); s.lineTo(-h, -h + r); s.quadraticCurveTo(-h, -h, -h + r, -h); return s; };
   const frame = rounded(T.Shape, 14.3, 1.8); frame.holes.push(rounded(T.Path, 13, .9));
   const wood = texture(speckle('#5b2f18', 14, true), .12);
-  const rim = new T.Mesh(new T.ExtrudeGeometry(frame, { depth: .7, bevelEnabled: true, bevelSize: .22, bevelThickness: .22, bevelSegments: 4, curveSegments: 10 }), new T.MeshPhysicalMaterial({ map: wood, roughness: .42, clearcoat: .6, clearcoatRoughness: .25 }));
+  const rim = new T.Mesh(new T.ExtrudeGeometry(frame, { depth: .7, bevelEnabled: true, bevelSize: .22, bevelThickness: .22, bevelSegments: 4, curveSegments: 10 }), new T.MeshStandardMaterial({ map: wood, roughness: .36 }));
   rim.rotation.x = -Math.PI / 2; rim.position.y = -.35; rim.castShadow = rim.receiveShadow = true; scene.add(rim);
 
   // Centre console with scores, round and tiles left.
-  const cc = canvas(768, 768), cg = cc.getContext('2d'), ct = texture(cc); ct.anisotropy = 8;
-  const base = new T.Mesh(new T.RoundedBoxGeometry(8.3, .5, 8.3, 4, .2), new T.MeshPhysicalMaterial({ color: '#1a2024', roughness: .35, metalness: .4, clearcoat: .5 }));
+  const cc = canvas(768, 768), cg = cc.getContext('2d'), ct = texture(cc); ct.anisotropy = 4;
+  const base = new T.Mesh(new T.RoundedBoxGeometry(8.3, .5, 8.3, 4, .2), new T.MeshStandardMaterial({ color: '#1a2024', roughness: .3, metalness: .4 }));
   base.position.y = .1; base.castShadow = base.receiveShadow = true; scene.add(base);
   const top = new T.Mesh(new T.PlaneGeometry(7.8, 7.8), new T.MeshStandardMaterial({ map: ct, emissiveMap: ct, emissive: '#ffffff', emissiveIntensity: .55, roughness: .4 }));
   top.rotation.x = -Math.PI / 2; top.position.y = .362; top.receiveShadow = true; scene.add(top);
 
   const map = texture(await atlas()); map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const geo = new T.RoundedBoxGeometry(W, H, D, 4, .11);
+  const geo = new T.RoundedBoxGeometry(W, H, D, 2, .1);
   const cell = new T.InstancedBufferAttribute(new Float32Array(MAX * 2), 2), tint = new T.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
   geo.setAttribute('aCell', cell); geo.setAttribute('aTint', tint);
-  const mat = new T.MeshPhysicalMaterial({ roughness: .3, clearcoat: .35, clearcoatRoughness: .2 });
+  const jade = { value: new T.Color(JADE) }; // the colour of the backs, changed every round
+  const mat = new T.MeshStandardMaterial({ roughness: .3 });
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uMap: { value: map }, uIvory: { value: new T.Color(IVORY) }, uJade: { value: new T.Color(JADE) } });
+    Object.assign(s.uniforms, { uMap: { value: map }, uIvory: { value: new T.Color(IVORY) }, uJade: jade });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell; attribute vec3 aTint; varying vec2 vCell; varying vec3 vTint; varying vec3 vLocal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCell = aCell; vTint = aTint; vLocal = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uMap; uniform vec3 uIvory; uniform vec3 uJade; varying vec2 vCell; varying vec3 vTint; varying vec3 vLocal;')
@@ -135,20 +137,43 @@ export async function createScene(host) {
   const m4 = new T.Matrix4(), sc = new T.Vector3(), pv = new T.Vector3(), qv = new T.Quaternion(), slow = matchMedia('(prefers-reduced-motion: reduce)');
   const ease = x => 1 - (1 - x) ** 3;
 
+  // Dice, rolled on the glass in the middle.
+  const pips = { 1: [[.5, .5]], 2: [[.27, .27], [.73, .73]], 3: [[.25, .25], [.5, .5], [.75, .75]], 4: [[.27, .27], [.73, .27], [.27, .73], [.73, .73]], 5: [[.25, .25], [.75, .25], [.5, .5], [.25, .75], [.75, .75]], 6: [[.28, .22], [.72, .22], [.28, .5], [.72, .5], [.28, .78], [.72, .78]] };
+  const side = n => { const c = canvas(128, 128), g = c.getContext('2d'); g.fillStyle = '#fffdf6'; g.fillRect(0, 0, 128, 128); g.fillStyle = n === 1 || n === 4 ? '#c5231d' : '#1b2430'; for (const [x, y] of pips[n]) { g.beginPath(); g.arc(x * 128, y * 128, n === 1 ? 23 : 13, 0, 7); g.fill(); } return new T.MeshStandardMaterial({ map: texture(c), roughness: .25 }); };
+  const order = [3, 4, 1, 6, 2, 5], turnUp = { 3: [0, 0, 1], 4: [0, 0, -1], 1: [0, 0, 0], 6: [2, 0, 0], 2: [-1, 0, 0], 5: [1, 0, 0] }; // which way to turn so a number faces up
+  let dice = null, diceAge = 0;
+  function makeDice() { const g = new T.RoundedBoxGeometry(1.25, 1.25, 1.25, 2, .17), m = order.map(side); dice = [0, 1, 2].map(() => { const d = new T.Mesh(g, m); d.castShadow = true; d.visible = false; scene.add(d); return d; }); }
+  function rollDice(nums) {
+    if (!dice) makeDice(); diceAge = 0;
+    dice.forEach((d, i) => { const up = turnUp[nums[i]], a = i * 2.1 + .5; d.visible = true; d.scale.setScalar(1); d.to = new T.Vector3(Math.cos(a) * 1.7, .99, Math.sin(a) * 1.5); d.from = new T.Vector3(7 + i, 6.5, 8 - i * 1.5);
+      const spin = new T.Quaternion().setFromAxisAngle(Y, .4 + i * 1.3); d.end = spin.multiply(new T.Quaternion().setFromEuler(new T.Euler(up[0] * Math.PI / 2, 0, up[2] * Math.PI / 2))); d.axis = new T.Vector3(.7, .2 + i * .2, -1).normalize(); });
+  }
+  const ROLL = 1150, hop = k => { let y = 0, a = 0; for (const [len, h] of [[.36, 0], [.27, 2.1], [.2, .9], [.17, .3]]) { if (k < a + len) { const x = (k - a) / len; y = h ? 4 * h * x * (1 - x) : (1 - x * x) * 5.5; return y; } a += len; } return 0; };
+
+  // Animation runs on its own clock. A slow frame pauses it for a moment instead of making it jump.
+  let lastFrame = 0, slowFrames = 0, cues = [], openAge = 0;
+  const smooth = x => (x < .5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
   function draw(now) {
-    frameId = 0; let busy = false, i = 0;
+    frameId = 0; const gap = lastFrame ? now - lastFrame : 16, dt = Math.min(gap, slowFrames > 3 ? 90 : 34); let busy = false, i = 0;
     for (const o of tiles.values()) {
-      const k = o.t0 ? Math.min(1, Math.max(0, (now - o.t0) / o.ms)) : 1, e = ease(k);
-      if (k < 1) busy = true; else o.t0 = 0;
-      pv.lerpVectors(o.a.p, o.b.p, e); if (o.lift && k < 1) pv.y += Math.sin(Math.PI * e) * o.lift;
-      qv.slerpQuaternions(o.a.q, o.b.q, e); sc.setScalar(o.a.s + (o.b.s - o.a.s) * e);
-      mesh.setMatrixAt(i, m4.compose(pv, qv, sc));
-      const n = o.t ? ALL_TILES.indexOf(o.t) : -1; cell.setXY(i, n < 0 ? -1 : n % COLS, n < 0 ? 0 : Math.floor(n / COLS)); tint.setXYZ(i, ...(o.tint || [1, 1, 1])); i++;
+      let k = 1; if (o.moving) { o.age += dt; k = Math.min(1, Math.max(0, o.age / o.ms)); if (k < 1) busy = true; else o.moving = false; }
+      const e = o.lift ? smooth(k) : ease(k), n = o.t && !(o.hide && k < 1) ? ALL_TILES.indexOf(o.t) : -1;
+      if (o.gone && !o.moving) { tiles.delete(o.key); continue; }
+      if (k >= 1) { pv.copy(o.b.p); qv.copy(o.b.q); sc.setScalar(o.b.s); } else { pv.lerpVectors(o.a.p, o.b.p, e); if (o.lift && k > 0) pv.y += Math.sin(Math.PI * e) * o.lift; qv.slerpQuaternions(o.a.q, o.b.q, e); sc.setScalar(o.a.s + (o.b.s - o.a.s) * e); }
+      mesh.setMatrixAt(i, m4.compose(pv, qv, sc)); cell.setXY(i, n < 0 ? -1 : n % COLS, n < 0 ? 0 : Math.floor(n / COLS)); tint.setXYZ(i, ...(o.tint || [1, 1, 1])); i++;
     }
+    if (cues.length) { busy = true; openAge += dt; while (cues.length && openAge >= cues[0][0]) cue?.(cues.shift()[1]); }
     mesh.count = i; mesh.instanceMatrix.needsUpdate = cell.needsUpdate = tint.needsUpdate = true;
-    if (cam?.t0) { const k = Math.min(1, (now - cam.t0) / 420), e = ease(k); camera.position.lerpVectors(cam.a, cam.b, e); pv.lerpVectors(cam.la, cam.lb, e); camera.lookAt(pv); if (k < 1) busy = true; else cam.t0 = 0; }
-    renderer.render(scene, camera);
-    if (busy) wake();
+    if (dice?.[0].visible) {
+      diceAge += dt; busy = true;
+      dice.forEach((d, j) => { const k = Math.min(1, Math.max(0, (diceAge - j * 60) / ROLL)), e = 1 - (1 - k) ** 2; d.position.lerpVectors(d.from, d.to, e); d.position.y = d.to.y + hop(k); qv.setFromAxisAngle(d.axis, (1 - e) * 17); d.quaternion.copy(qv).multiply(d.end); const out = Math.max(0, (diceAge - 3000) / 350); d.scale.setScalar(Math.max(.001, 1 - out)); if (out >= 1) d.visible = false; });
+    }
+    if (cam?.t0 != null) { cam.t0 += dt; const k = Math.min(1, cam.t0 / 420), e = smooth(k); camera.position.lerpVectors(cam.a, cam.b, e); pv.lerpVectors(cam.la, cam.lb, e); camera.lookAt(pv); if (k < 1) busy = true; else cam.t0 = null; }
+    renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+    if (busy) { // a phone that can't keep up gets a slightly softer picture instead of a jerky one
+      if (lastFrame) { slowFrames = gap > 60 ? slowFrames + 3 : gap > 24 ? slowFrames + 1 : Math.max(0, slowFrames - .5); if (slowFrames > 9 && sharp > .8) { sharp = Math.max(.8, sharp * .78); renderer.setPixelRatio(sharp); renderer.setSize(size[0], size[1]); slowFrames = 4; } }
+      lastFrame = now; wake();
+    } else lastFrame = 0;
   }
   const wake = () => { frameId ||= requestAnimationFrame(draw); };
 
@@ -171,7 +196,7 @@ export async function createScene(host) {
       if (ok) far0 = dist; else near0 = dist;
     }
     const b = test.position.clone(), lb = look.clone();
-    if (animate && cam && !slow.matches) cam = { a: camera.position.clone(), b, la: cam.lb, lb, t0: performance.now() };
+    if (animate && cam && !slow.matches) cam = { a: camera.position.clone(), b, la: cam.lb, lb, t0: 0 };
     else { cam = { b, lb }; camera.position.copy(b); camera.lookAt(lb); }
     wake();
   }
@@ -193,25 +218,46 @@ export async function createScene(host) {
     ct.needsUpdate = true;
   }
 
+  let faceKey = '';
+  /** Shows a new position. Returns how long the opening (dice and deal) takes, or 0. */
   function update(v) {
-    const fresh = !view || view.handNo !== v.handNo || view.demo !== v.demo; view = v;
-    const next = new Map(), now = performance.now(), prev = tiles, still = slow.matches || document.hidden;
+    const fresh = !view || view.handNo !== v.handNo || view.demo !== v.demo, opening = fresh && !v.demo && v.phase === 'arrange' && v.dice && view && !slow.matches && !document.hidden; view = v;
+    const next = new Map(), prev = tiles, still = slow.matches || document.hidden;
     const hand = k => (k === 0 ? place(0, 0, 3, 14.5, UP, 1.2) : place(k, 0, H * .43, 12.1, STAND, .86));
-    for (const b of layout(v)) {
-      const old = prev.get(b.key), to = { p: b.p, q: b.q, s: b.s }; let a = null, lift = 0;
-      if (old && !fresh) { if (old.b.p.distanceTo(b.p) > .01 || old.b.q.angleTo(b.q) > .01) a = old.t0 ? { ...old.b } : old.b; }
-      else if (!fresh && b.from != null && (b.key[0] !== 'd' || b.isNew)) { a = hand(b.from); lift = 1.1; }
-      next.set(b.key, { t: b.t, tint: b.tint, last: b.last, a: a && !still ? a : to, b: to, t0: a && !still ? now : 0, ms: 300, lift });
+    const put = (key, b, a, more = {}) => next.set(key, { key, t: b.t, tint: b.tint, last: b.last, a: a || b, b, moving: !!a, age: 0, ms: 340, ...more });
+    if (opening) {
+      // Every tile starts in the wall, then goes out in fours.
+      const full = layout(v, true).filter(b => b.key[0] === 'w'), rest = layout(v), T0 = 1700; let w = 0;
+      for (const b of rest) if (b.key[0] === 'w') put(b.key, b);
+      const seats = [0, 1, 2, 3].map(j => (v.dealer + j) % 4), hands = seats.map(p => (p === v.seat ? Array.from({ length: v.players[p].count }, (_, j) => ({ key: `z${j}`, t: null, ...place(0, (j - 6.5) * 1.1, 2.4, 15.5, STAND, 1.1), gone: true })) : rest.filter(b => b.key.startsWith(`h${p}-`))));
+      for (let round = 0; round < 4; round++) seats.forEach((p, j) => { for (const b of hands[j].slice(round * 4, round < 3 ? round * 4 + 4 : 99)) { const from = full[Math.min(w++, full.length - 1)]; put(b.key, b, from, { age: -(T0 + round * 340 + j * 85), ms: 330, lift: 1.6, gone: b.gone }); } });
+      for (const b of rest) if (b.key[0] === 'f' || b.key[0] === 'm') put(b.key, b, full[Math.min(w++, full.length - 1)], { age: -(T0 + 1500), ms: 380, lift: 1.4, hide: true });
+      tiles = next; rollDice(v.dice); arrow.visible = false; paint(v); lastFrame = 0; wake(); openAge = 0;
+      cues = [[120, 'dice'], [1300, 'sum'], ...[0, 1, 2, 3].flatMap(k => [0, 1, 2, 3].map(j => [T0 + k * 340 + j * 85 + 240, seats[j] === v.seat ? 'mine' : 'hand4'])), [T0 + 1900, 'done']];
+      return T0 + 1900;
     }
+    if (v.phase !== 'arrange' && cues.length) { cues = []; cue?.('done'); }
+    if (dice && v.phase !== 'arrange') dice.forEach(d => { d.visible = false; });
+    for (const b of layout(v)) {
+      const old = prev.get(b.key);
+      if (old && !fresh) {
+        if (old.b.p.distanceTo(b.p) > .01 || old.b.q.angleTo(b.q) > .01) put(b.key, b, still ? null : old.b);
+        else next.set(b.key, Object.assign(old, { t: b.t, tint: b.tint, last: b.last })); // same place: let it finish what it is doing
+      } else if (!fresh && !still && b.from != null && (b.key[0] !== 'd' || b.isNew)) put(b.key, b, hand(b.from), { lift: 1.3, ms: 400 });
+      else put(b.key, b);
+    }
+    if (!fresh) for (const o of prev.values()) if (o.gone && o.moving) next.set(o.key, o);
     tiles = next; const top = [...next.values()].find(o => o.last); arrow.visible = !!top && !v.demo; if (top) arrow.position.set(top.b.p.x, 2.35, top.b.p.z);
-    consoleFace(v); wake();
+    paint(v); wake(); return 0;
   }
+  function paint(v) { const k = [v.seat, v.phase === 'discard' && v.turn, v.dealer, v.round, v.wall, ...v.players.map(p => p.score)].join(); if (k !== faceKey) { faceKey = k; consoleFace(v); } }
+  let cue = null;
   renderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault()); renderer.domElement.addEventListener('webglcontextrestored', wake);
   return {
-    update, canvas: renderer.domElement,
+    update, canvas: renderer.domElement, onCue(f) { cue = f; }, setBack(hex) { jade.value.set(hex); wake(); },
     resize(w, h, topPad = 0) { if (w === size[0] && h === size[1] && topPad === size[2]) return; size = [w, h, topPad]; renderer.setSize(w, h); fit(false); draw(performance.now()); },
     toggleZoom() { zoom = !zoom; fit(true); return zoom; }, resetZoom() { if (zoom) { zoom = false; fit(false); } },
-    ready() { document.fonts.ready.then(() => { if (view) { consoleFace(view); wake(); } }); },
+    ready() { document.fonts.ready.then(() => { if (view) { faceKey = ''; paint(view); wake(); } }); },
   };
 }
 
