@@ -119,7 +119,7 @@ button.chip{font-weight:700;position:relative}button.chip::after{content:"";posi
 [data-stick] .acts{position:sticky;bottom:-20px;z-index:3;background:linear-gradient(#0a332f00,#0a332f 22%);padding:20px 0 14px;margin:0 -10px -10px}
 @media(max-width:699px){.stage .face{width:34px;height:34px;border-radius:9px}.stage .plate{gap:4px;max-width:32.5%}.stage .tag{padding:2px 6px 3px}.panel .acts .move{font-size:21px;padding-inline:13px;min-height:48px}}
 /* ---------- Version 4 ---------- */
-body{background:#1c110b}body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(120% 70% at 50% 0,#5a3a25 0,#2b1a11 48%,#120a06 100%)}
+body{background:none}body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(120% 70% at 50% 0,#5a3a25 0,#2b1a11 48%,#120a06 100%)}
 .mine .tile{transition:transform .17s cubic-bezier(.2,.8,.3,1);will-change:transform}.mine .tile.lifted{opacity:0}
 .ghost{will-change:transform;filter:none;box-shadow:inset 0 1px 0 #fff,0 calc(var(--tw)*.07) 0 #ddd0b0,0 calc(var(--tw)*.15) 0 var(--back),0 calc(var(--tw)*.5) calc(var(--tw)*.4) #0008}
 .dealt .tile{animation:dealt .32s both cubic-bezier(.2,.9,.3,1.15)}@keyframes dealt{from{opacity:0;transform:translateY(-120px) rotate(-8deg) scale(.7)}}

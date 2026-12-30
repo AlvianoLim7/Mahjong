@@ -331,7 +331,7 @@ app.addEventListener('keydown', e => {
 function home() {
   const code = net.cleanCode(location.hash.slice(1)), saved = disk.get('host'), solo = disk.get('solo');
   return `<div class="stack-l"><header class="stack">
-    <div class="stage hero3d"></div>
+    ${no3d ? '' : '<div class="stage hero3d"></div>'}
     <h1>${code ? 'Your friend saved you a seat' : 'Mahjong night, from anywhere'}</h1>
     <p>Hong Kong rules for up to four friends. Empty seats are played by the computer, and the game counts the points for you.</p></header>
     <form class="sheet stack" data-form="${code ? 'join' : 'host'}">
