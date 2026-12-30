@@ -1,5 +1,5 @@
 // Draws each tile in the style of a traditional Hong Kong set. All artwork is made here from simple shapes.
-import { tileName, isBonus, WINDS } from './scoring.js?v=myajdxl7';
+import { tileName, isBonus, WINDS } from './scoring.js?v=myamaxar';
 const RED = '#b4231f', BLUE = '#24408e', GREEN = '#1c6b3c', INK = '#15181c';
 const ink = (ch, x, y, size, fill) => `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" text-anchor="middle" class="ink">${ch}</text>`;
 const digit = (s, x, y, size, fill) => `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" class="num">${s}</text>`;

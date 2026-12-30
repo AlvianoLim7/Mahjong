@@ -150,3 +150,12 @@ body{background:none}body::before{content:"";position:fixed;inset:0;z-index:-1;b
 .tabs.light{background:#e3ece9}.tabs.light [aria-pressed=true]{background:#12594a;color:#fff}
 .emo.word{line-height:1.15;min-height:48px}
 .bubble.talk{width:max-content;max-width:74vw;white-space:normal}
+/* ---------- Version 5 ---------- */
+.prop{position:absolute;left:0;top:0;font-size:46px;line-height:1;will-change:transform,opacity;white-space:nowrap}.prop .tile{margin:0}.splat svg{display:block;width:100%}
+.wave{width:120px;height:120px;border-radius:50%;border:7px solid #ffe08a}.shade{border-radius:50%;background:radial-gradient(#000c,#0000 68%)}.print{opacity:.85}
+.bonk{font:800 44px/1 SofiaX;color:#fff3c4;background:#b5222b;border:3px solid #ffd98a;border-radius:12px;padding:4px 14px 8px;box-shadow:0 6px 18px #000a}
+.btn.end{flex:1;background:#fff;color:#a3231c;border:2px solid #a3231c;min-height:48px}.exits{gap:10px}.sheet .note{background:#fbeeea;color:#4b1410}
+.menu{max-height:calc(100dvh - 70px);overflow:auto}.stage .plate .face{transform-origin:50% 100%}
+.calm .bubble,.calm .bubble i,.calm .banner,.calm .call,.calm .dealt .tile{animation:none!important}.calm .mine .tile{transition:none}
+/* Tablets and phones: big blurred glows are slow to redraw */
+@media(pointer:coarse){.dock{box-shadow:0 -3px 8px #0006}.plate.on .face{box-shadow:0 0 0 4px #ffcb3d}.mine .tile.sel{filter:none;outline:3px solid #ffcb3d!important}.mine .tile.hint::after{box-shadow:none}.bubble.mood i{filter:none}.face{box-shadow:none}}

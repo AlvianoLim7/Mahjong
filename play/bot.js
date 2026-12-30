@@ -1,6 +1,6 @@
 // Computer player. It only looks at its own hand and what is on the table.
-import { options, seatWind } from './engine.js?v=myajdxl7';
-import { WINDS, DRAGONS, SUITS, tileName } from '../js/scoring.js?v=myajdxl7';
+import { options, seatWind } from './engine.js?v=myamaxar';
+import { WINDS, DRAGONS, SUITS, tileName } from '../js/scoring.js?v=myamaxar';
 
 const memo = new Map();
 // For one suit: the most half-finished sets possible for each number of finished sets, with and without a pair.

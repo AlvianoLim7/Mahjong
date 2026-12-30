@@ -1,7 +1,7 @@
 // The 3D table. It only draws what view() from engine.js says this player may see.
-import * as T from './three.js?v=myajdxl7';
-import { face } from '../js/tiles.js?v=myajdxl7';
-import { ALL_TILES } from '../js/scoring.js?v=myajdxl7';
+import * as T from './three.js?v=myamaxar';
+import { face } from '../js/tiles.js?v=myamaxar';
+import { ALL_TILES } from '../js/scoring.js?v=myamaxar';
 
 const W = 1, H = 1.36, D = .8, COLS = 8, ROWS = 6, CW = 192, CH = 256, MAX = 220;
 const IVORY = '#fffaf0', JADE = '#1d7a74';
@@ -88,7 +88,8 @@ function layout(v, whole = false) {
 
 export async function createScene(host) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
-  let sharp = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.75 : 2); renderer.setPixelRatio(sharp); renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = T.PCFShadowMap;
+  // Two looks. 'Smooth' has cheaper light and redraws shadows only when tiles come to rest. Sharpness never changes in the middle of a move.
+  let detail = false, sharp = 1.5, shadows = true; renderer.setPixelRatio(sharp); renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = T.PCFShadowMap;
   renderer.toneMapping = T.NeutralToneMapping; renderer.toneMappingExposure = 1; host.append(renderer.domElement);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(28, 1, 1, 200);
   const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromScene(new T.RoomEnvironment(), .04).texture; scene.environmentIntensity = .3;
@@ -105,7 +106,7 @@ export async function createScene(host) {
   rim.rotation.x = -Math.PI / 2; rim.position.y = -.35; rim.castShadow = rim.receiveShadow = true; scene.add(rim);
 
   // Centre console with scores, round and tiles left.
-  const cc = canvas(768, 768), cg = cc.getContext('2d'), ct = texture(cc); ct.anisotropy = 4;
+  const phoneQ = matchMedia('(pointer: coarse)').matches ? 512 : 768, cc = canvas(phoneQ, phoneQ), cg = cc.getContext('2d'), ct = texture(cc); ct.anisotropy = 4;
   const base = new T.Mesh(new T.RoundedBoxGeometry(8.3, .5, 8.3, 4, .2), new T.MeshStandardMaterial({ color: '#1a2024', roughness: .3, metalness: .4 }));
   base.position.y = .1; base.castShadow = base.receiveShadow = true; scene.add(base);
   const top = new T.Mesh(new T.PlaneGeometry(7.8, 7.8), new T.MeshStandardMaterial({ map: ct, emissiveMap: ct, emissive: '#ffffff', emissiveIntensity: .55, roughness: .4 }));
@@ -116,8 +117,8 @@ export async function createScene(host) {
   const cell = new T.InstancedBufferAttribute(new Float32Array(MAX * 2), 2), tint = new T.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
   geo.setAttribute('aCell', cell); geo.setAttribute('aTint', tint);
   const jade = { value: new T.Color(JADE) }; // the colour of the backs, changed every round
-  const mat = new T.MeshStandardMaterial({ roughness: .3 });
-  mat.onBeforeCompile = s => {
+  const mat = new T.MeshStandardMaterial({ roughness: .3 }), plain = new T.MeshLambertMaterial();
+  plain.onBeforeCompile = mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uMap: { value: map }, uIvory: { value: new T.Color(IVORY) }, uJade: jade });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell; attribute vec3 aTint; varying vec2 vCell; varying vec3 vTint; varying vec3 vLocal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCell = aCell; vTint = aTint; vLocal = position;');
@@ -128,13 +129,15 @@ export async function createScene(host) {
         vec3 body = vLocal.z < -.1 ? uJade : uIvory;
         diffuseColor.rgb = (vCell.x >= 0.0 && vLocal.z > ${(D / 2 - .02).toFixed(3)} ? print : body) * vTint;`);
   };
-  const mesh = new T.InstancedMesh(geo, mat, MAX); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
+  const mesh = new T.InstancedMesh(geo, plain, MAX); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
 
   // A gold arrow over the latest discard.
   const arrow = new T.Mesh(new T.ConeGeometry(.42, .85, 20), new T.MeshStandardMaterial({ color: '#ffb81f', emissive: '#c97a00', emissiveIntensity: .7, roughness: .35, metalness: .3 })); arrow.rotation.x = Math.PI; arrow.castShadow = true; arrow.visible = false; scene.add(arrow);
 
+  // The same objects with cheaper light, for the smooth look
+  const cheap = [[rim, new T.MeshLambertMaterial({ map: wood })], [base, new T.MeshLambertMaterial({ color: '#1a2024' })], [top, new T.MeshBasicMaterial({ map: ct })]].map(([o, m]) => ({ o, rich: o.material, plain: m }));
   let tiles = new Map(), frameId = 0, zoom = false, view = null, size = [0, 0, 0], cam = null;
-  const m4 = new T.Matrix4(), sc = new T.Vector3(), pv = new T.Vector3(), qv = new T.Quaternion(), slow = matchMedia('(prefers-reduced-motion: reduce)');
+  const m4 = new T.Matrix4(), sc = new T.Vector3(), pv = new T.Vector3(), qv = new T.Quaternion(), lessMotion = matchMedia('(prefers-reduced-motion: reduce)'); let calm = false; const slow = { get matches() { return calm || lessMotion.matches; } };
   const ease = x => 1 - (1 - x) ** 3;
 
   // Dice, rolled on the glass in the middle.
@@ -151,29 +154,36 @@ export async function createScene(host) {
   const ROLL = 1150, hop = k => { let y = 0, a = 0; for (const [len, h] of [[.36, 0], [.27, 2.1], [.2, .9], [.17, .3]]) { if (k < a + len) { const x = (k - a) / len; y = h ? 4 * h * x * (1 - x) : (1 - x * x) * 5.5; return y; } a += len; } return 0; };
 
   // Animation runs on its own clock. A slow frame pauses it for a moment instead of making it jump.
-  let lastFrame = 0, slowFrames = 0, cues = [], openAge = 0;
+  let lastFrame = 0, frames = 0, spent = 0, heavy = 0, cues = [], openAge = 0;
   const smooth = x => (x < .5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
   function draw(now) {
-    frameId = 0; const gap = lastFrame ? now - lastFrame : 16, dt = Math.min(gap, slowFrames > 3 ? 90 : 34); let busy = false, i = 0;
+    frameId = 0; const gap = lastFrame ? now - lastFrame : 16, dt = Math.min(gap, 50); let busy = false, moved = false, i = 0;
     for (const o of tiles.values()) {
-      let k = 1; if (o.moving) { o.age += dt; k = Math.min(1, Math.max(0, o.age / o.ms)); if (k < 1) busy = true; else o.moving = false; }
+      let k = 1; if (o.moving) { o.age += dt; k = Math.min(1, Math.max(0, o.age / o.ms)); if (k < 1) busy = moved = true; else { o.moving = false; shadows = true; } }
       const e = o.lift ? smooth(k) : ease(k), n = o.t && !(o.hide && k < 1) ? ALL_TILES.indexOf(o.t) : -1;
       if (o.gone && !o.moving) { tiles.delete(o.key); continue; }
       if (k >= 1) { pv.copy(o.b.p); qv.copy(o.b.q); sc.setScalar(o.b.s); } else { pv.lerpVectors(o.a.p, o.b.p, e); if (o.lift && k > 0) pv.y += Math.sin(Math.PI * e) * o.lift; qv.slerpQuaternions(o.a.q, o.b.q, e); sc.setScalar(o.a.s + (o.b.s - o.a.s) * e); }
       mesh.setMatrixAt(i, m4.compose(pv, qv, sc)); cell.setXY(i, n < 0 ? -1 : n % COLS, n < 0 ? 0 : Math.floor(n / COLS)); tint.setXYZ(i, ...(o.tint || [1, 1, 1])); i++;
     }
-    if (cues.length) { busy = true; openAge += dt; while (cues.length && openAge >= cues[0][0]) cue?.(cues.shift()[1]); }
+    if (cues.length) { busy = true; openAge += dt; while (cues.length && openAge >= cues[0][0]) { shadows = true; cue?.(cues.shift()[1]); } }
     mesh.count = i; mesh.instanceMatrix.needsUpdate = cell.needsUpdate = tint.needsUpdate = true;
     if (dice?.[0].visible) {
-      diceAge += dt; busy = true;
+      diceAge += dt; busy = moved = true;
       dice.forEach((d, j) => { const k = Math.min(1, Math.max(0, (diceAge - j * 60) / ROLL)), e = 1 - (1 - k) ** 2; d.position.lerpVectors(d.from, d.to, e); d.position.y = d.to.y + hop(k); qv.setFromAxisAngle(d.axis, (1 - e) * 17); d.quaternion.copy(qv).multiply(d.end); const out = Math.max(0, (diceAge - 3000) / 350); d.scale.setScalar(Math.max(.001, 1 - out)); if (out >= 1) d.visible = false; });
     }
     if (cam?.t0 != null) { cam.t0 += dt; const k = Math.min(1, cam.t0 / 420), e = smooth(k); camera.position.lerpVectors(cam.a, cam.b, e); pv.lerpVectors(cam.la, cam.lb, e); camera.lookAt(pv); if (k < 1) busy = true; else cam.t0 = null; }
-    renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
-    if (busy) { // a phone that can't keep up gets a slightly softer picture instead of a jerky one
-      if (lastFrame) { slowFrames = gap > 60 ? slowFrames + 3 : gap > 24 ? slowFrames + 1 : Math.max(0, slowFrames - .5); if (slowFrames > 9 && sharp > .8) { sharp = Math.max(.8, sharp * .78); renderer.setPixelRatio(sharp); renderer.setSize(size[0], size[1]); slowFrames = 4; } }
-      lastFrame = now; wake();
-    } else lastFrame = 0;
+    renderer.shadowMap.needsUpdate = shadows || (detail && moved); shadows = false; renderer.render(scene, camera);
+    if (busy) { if (lastFrame && gap < 250) { frames++; spent += gap; } lastFrame = now; wake(); }
+    else { lastFrame = 0; if (frames > 40) { judge(spent / frames); frames = spent = 0; } }
+  }
+  // Checks the speed only while nothing moves. 30 frames a second is normal for a tablet in low power mode, so it needs to be clearly worse than that.
+  function judge(ms) {
+    if (ms < 42) { heavy = 0; return; } if (++heavy < 2) return; heavy = 0;
+    if (detail) setDetail(false); else if (sharp > 1) { sharp = 1; renderer.setPixelRatio(1); renderer.setSize(size[0], size[1]); wake(); }
+  }
+  function setDetail(on) {
+    detail = on; mesh.material = on ? mat : plain; for (const c of cheap) c.o.material = on ? c.rich : c.plain; const s = Math.min(devicePixelRatio || 1, on ? 2 : 1.5);
+    if (s !== sharp) { sharp = s; renderer.setPixelRatio(s); if (size[0]) renderer.setSize(size[0], size[1]); } shadows = true; wake();
   }
   const wake = () => { frameId ||= requestAnimationFrame(draw); };
 
@@ -202,17 +212,17 @@ export async function createScene(host) {
   }
 
   function consoleFace(v) {
-    const g = cg, S = 768; g.setTransform(1, 0, 0, 1, 0, 0);
+    const g = cg, S = 768, q = phoneQ / S; g.setTransform(q, 0, 0, q, 0, 0);
     g.fillStyle = '#11181b'; g.fillRect(0, 0, S, S); g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let k = 0; k < 4; k++) {
       const i = (v.seat + k) % 4, on = v.phase === 'discard' && v.turn === i;
-      g.setTransform(1, 0, 0, 1, S / 2, S / 2); g.rotate(-k * Math.PI / 2);
+      g.setTransform(q, 0, 0, q, S / 2 * q, S / 2 * q); g.rotate(-k * Math.PI / 2);
       g.beginPath(); g.moveTo(-S / 2 + 26, S / 2 - 12); g.lineTo(S / 2 - 26, S / 2 - 12); g.lineTo(S / 2 - 178, S / 2 - 164); g.lineTo(-S / 2 + 178, S / 2 - 164); g.closePath();
       g.fillStyle = on ? '#e8a713' : '#22302f'; g.fill();
       g.fillStyle = on ? '#241700' : i === v.dealer ? '#ffcb3d' : '#bcd8cf'; g.font = '86px TileInk, serif'; g.fillText('東南西北'[(i - v.dealer + 4) % 4], -118, S / 2 - 84);
       g.fillStyle = on ? '#241700' : '#fff'; g.font = '800 92px SofiaX, sans-serif'; g.fillText(v.players[i].score.toLocaleString('en', { maximumFractionDigits: 1 }).replace('-', '−'), 44, S / 2 - 82, 230);
     }
-    g.setTransform(1, 0, 0, 1, S / 2, S / 2);
+    g.setTransform(q, 0, 0, q, S / 2 * q, S / 2 * q);
     g.fillStyle = '#7fe3bf'; g.font = '112px TileInk, serif'; g.fillText('東南西北'[v.round], 0, -62);
     g.fillStyle = '#fff'; g.font = '800 128px SofiaX, sans-serif'; g.fillText(v.wall, 0, 52); g.font = '700 44px SofiaX, sans-serif'; g.fillStyle = '#9fbab2'; g.fillText('tiles left', 0, 128);
     ct.needsUpdate = true;
@@ -232,7 +242,7 @@ export async function createScene(host) {
       const seats = [0, 1, 2, 3].map(j => (v.dealer + j) % 4), hands = seats.map(p => (p === v.seat ? Array.from({ length: v.players[p].count }, (_, j) => ({ key: `z${j}`, t: null, ...place(0, (j - 6.5) * 1.1, 2.4, 15.5, STAND, 1.1), gone: true })) : rest.filter(b => b.key.startsWith(`h${p}-`))));
       for (let round = 0; round < 4; round++) seats.forEach((p, j) => { for (const b of hands[j].slice(round * 4, round < 3 ? round * 4 + 4 : 99)) { const from = full[Math.min(w++, full.length - 1)]; put(b.key, b, from, { age: -(T0 + round * 340 + j * 85), ms: 330, lift: 1.6, gone: b.gone }); } });
       for (const b of rest) if (b.key[0] === 'f' || b.key[0] === 'm') put(b.key, b, full[Math.min(w++, full.length - 1)], { age: -(T0 + 1500), ms: 380, lift: 1.4, hide: true });
-      tiles = next; rollDice(v.dice); arrow.visible = false; paint(v); lastFrame = 0; wake(); openAge = 0;
+      shadows = true; tiles = next; rollDice(v.dice); arrow.visible = false; paint(v); lastFrame = 0; wake(); openAge = 0;
       cues = [[120, 'dice'], [1300, 'sum'], ...[0, 1, 2, 3].flatMap(k => [0, 1, 2, 3].map(j => [T0 + k * 340 + j * 85 + 240, seats[j] === v.seat ? 'mine' : 'hand4'])), [T0 + 1900, 'done']];
       return T0 + 1900;
     }
@@ -247,14 +257,14 @@ export async function createScene(host) {
       else put(b.key, b);
     }
     if (!fresh) for (const o of prev.values()) if (o.gone && o.moving) next.set(o.key, o);
-    tiles = next; const top = [...next.values()].find(o => o.last); arrow.visible = !!top && !v.demo; if (top) arrow.position.set(top.b.p.x, 2.35, top.b.p.z);
+    shadows ||= ![...next.values()].some(o => o.moving); tiles = next; const top = [...next.values()].find(o => o.last); arrow.visible = !!top && !v.demo; if (top) arrow.position.set(top.b.p.x, 2.35, top.b.p.z);
     paint(v); wake(); return 0;
   }
   function paint(v) { const k = [v.seat, v.phase === 'discard' && v.turn, v.dealer, v.round, v.wall, ...v.players.map(p => p.score)].join(); if (k !== faceKey) { faceKey = k; consoleFace(v); } }
   let cue = null;
-  renderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault()); renderer.domElement.addEventListener('webglcontextrestored', wake);
+  renderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault()); renderer.domElement.addEventListener('webglcontextrestored', () => { shadows = true; wake(); });
   return {
-    update, canvas: renderer.domElement, onCue(f) { cue = f; }, setBack(hex) { jade.value.set(hex); wake(); },
+    update, canvas: renderer.domElement, onCue(f) { cue = f; }, setBack(hex) { jade.value.set(hex); wake(); }, setDetail, setCalm(on) { calm = on; }, look: () => ({ detail, sharp }),
     resize(w, h, topPad = 0) { if (w === size[0] && h === size[1] && topPad === size[2]) return; size = [w, h, topPad]; renderer.setSize(w, h); fit(false); draw(performance.now()); },
     toggleZoom() { zoom = !zoom; fit(true); return zoom; }, resetZoom() { if (zoom) { zoom = false; fit(false); } },
     ready() { document.fonts.ready.then(() => { if (view) { faceKey = ''; paint(view); wake(); } }); },

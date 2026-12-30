@@ -1,5 +1,5 @@
 // Hong Kong mahjong: dealing, turns, claims and scoring. The host's browser runs this for everyone.
-import { scoreHand, payments, nextDeal, sortTiles, isBonus, PLAY_TILES, BONUS_TILES, DEFAULT_RULES } from '../js/scoring.js?v=myajdxl7';
+import { scoreHand, payments, nextDeal, sortTiles, isBonus, PLAY_TILES, BONUS_TILES, DEFAULT_RULES } from '../js/scoring.js?v=myamaxar';
 
 const randomBelow = n => { // no bias, unlike "% n"
   const max = Math.floor(2 ** 32 / n) * n, b = new Uint32Array(1);
@@ -27,7 +27,7 @@ export function startHand(G, wall = shuffledWall(G.rules)) {
     const p = (G.dealer + i) % 4;
     let k; while ((k = G.hands[p].findIndex(isBonus)) >= 0) { G.flowers[p].push(...G.hands[p].splice(k, 1)); G.hands[p].push(G.wall.pop()); }
   }
-  G.replacement = false; G.turn = G.dealer; G.drawn = G.hands[G.dealer][13]; G.phase = 'arrange'; G.tick++; // everyone gets time to arrange their tiles
+  G.replacement = false; G.turn = G.dealer; G.drawn = G.hands[G.dealer][13]; G.phase = 'arrange'; G.stopped = false; G.tick++; // everyone gets time to arrange their tiles
 }
 
 // Draws a tile, setting flowers aside and replacing them from the back of the wall.
@@ -46,6 +46,8 @@ function finish(G, result) {
   result.deltas.forEach((d, i) => { G.scores[i] += d; });
   G.history.push({ dealer: G.dealer, round: G.round, type: result.type, winner: result.winner, from: result.from, fan: result.fan, deltas: result.deltas });
 }
+/** Ends the whole game now. A round that isn't finished doesn't count. */
+export function stop(G) { G.length = G.history.length; G.stopped = true; if (G.phase !== 'over') { G.result = null; G.phase = 'over'; } G.can = {}; G.claims = {}; G.drawn = null; G.tick++; }
 const nobody = G => finish(G, { type: 'draw', deltas: [0, 0, 0, 0] });
 function beginTurn(G, p) {
   G.turn = p; G.chain = 0; G.can = {}; G.claims = {};
@@ -212,9 +214,9 @@ export function view(G, p) {
   const over = G.phase === 'over';
   return {
     seat: p, tick: G.tick, phase: G.phase, turn: G.turn, dealer: G.dealer, round: G.round, dice: G.dice, handNo: G.handNo, wall: G.wall.length, rules: G.rules,
-    hand: G.hands[p], drawn: G.turn === p ? G.drawn : null, discards: G.discards, last: G.phase === 'claim' ? G.last : null, event: G.event,
-    opt: options(G, p), waits: waits(G, p), result: G.result, history: G.history, length: G.length, final: over && G.length > 0 && G.history.length >= G.length,
-    players: G.names.map((name, i) => ({ name, score: G.scores[i], count: G.hands[i].length, ready: !!G.ready[i], flowers: G.flowers[i], hand: over ? sortTiles(G.hands[i]) : null,
+    hand: G.hands[p], drawn: G.turn === p ? G.drawn : null, discards: [...G.discards], last: G.phase === 'claim' ? G.last : null, event: G.event,
+    opt: options(G, p), waits: waits(G, p), result: G.result, history: [...G.history], length: G.length, stopped: !!G.stopped, final: over && G.length > 0 && G.history.length >= G.length,
+    players: G.names.map((name, i) => ({ name, score: G.scores[i], count: G.hands[i].length, ready: !!G.ready[i], flowers: [...G.flowers[i]], hand: over ? sortTiles(G.hands[i]) : null,
       melds: G.melds[i].map(m => (m.hidden && i !== p && !over ? { type: 'kong', hidden: true, tiles: [] } : m)) })),
   };
 }

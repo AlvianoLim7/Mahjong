@@ -1,7 +1,7 @@
 // Passes messages between the host and friends through public relays (MQTT 3.1.1 over WebSocket).
 // Each friend's messages are locked with a key only that friend and the host have,
 // so nobody else, relays and other players included, can read a hand.
-import { RELAYS } from './relays.js?v=myajdxl7';
+import { RELAYS } from './relays.js?v=myamaxar';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

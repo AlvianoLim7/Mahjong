@@ -1,5 +1,5 @@
 // Saves rooms. Uses Firebase when config.js is filled in, otherwise this phone's own storage.
-import { firebaseConfig } from '../config.js?v=myajdxl7';
+import { firebaseConfig } from '../config.js?v=myamaxar';
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const random = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETTERS[b % 32]).join('');
@@ -15,7 +15,7 @@ export const disk = {
 let fb, db, uid;
 async function connect() {
   if (uid) return;
-  fb ||= await import('./firebase.js?v=myajdxl7');
+  fb ||= await import('./firebase.js?v=myamaxar');
   if (!db) { const app = fb.initializeApp(firebaseConfig); db = fb.getDatabase(app); }
   uid = (await fb.signInAnonymously(fb.getAuth())).user.uid;
 }

@@ -1,13 +1,14 @@
-import * as E from './engine.js?v=myajdxl7';
-import { decide, advise } from './bot.js?v=myajdxl7';
-import * as sound from './sound.js?v=myajdxl7';
-import { ideas } from './plan.js?v=myajdxl7';
-import { SAY, FACES, THROW, GROUPS, moodOf, known } from './emotes.js?v=myajdxl7';
-import { morph } from './morph.js?v=myajdxl7';
-import { portrait, robot, COUNT } from './people.js?v=myajdxl7';
-import * as net from './net.js?v=myajdxl7';
-import { tile, hand, face, showNumbers } from '../js/tiles.js?v=myajdxl7';
-import { FAN, WINDS, WIND_NAMES, DEFAULT_RULES, tileName, sortTiles, tableValue } from '../js/scoring.js?v=myajdxl7';
+import * as E from './engine.js?v=myamaxar';
+import { decide, advise } from './bot.js?v=myamaxar';
+import * as sound from './sound.js?v=myamaxar';
+import { ideas } from './plan.js?v=myamaxar';
+import { SAY, FACES, THROW, GROUPS, moodOf, known } from './emotes.js?v=myamaxar';
+import { morph } from './morph.js?v=myamaxar';
+import { portrait, robot, COUNT } from './people.js?v=myamaxar';
+import { hurl } from './throw.js?v=myamaxar';
+import * as net from './net.js?v=myamaxar';
+import { tile, hand, face, showNumbers } from '../js/tiles.js?v=myamaxar';
+import { FAN, WINDS, WIND_NAMES, DEFAULT_RULES, tileName, sortTiles, tableValue } from '../js/scoring.js?v=myamaxar';
 
 const app = document.getElementById('app'), toastEl = document.getElementById('toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -23,8 +24,10 @@ const asGuest = new URLSearchParams(location.search).has('guest'); // ?guest let
 
 // ---------- 3D table and sounds ----------
 const feltEl = document.getElementById('felt');
+const detail = () => disk.get('detail') ?? !matchMedia('(pointer: coarse)').matches; // tablets and phones start with the smooth look
+const calm = () => { document.documentElement.classList.toggle('calm', !!disk.get('calm')); table3d?.setCalm(!!disk.get('calm')); };
 let table3d = null, no3d = false, demo = null;
-import('./scene.js?v=myajdxl7').then(async m => { table3d = await m.createScene(feltEl); demo = m.demoView(); table3d.onCue(onCue); table3d.ready(); stage(); })
+import('./scene.js?v=myamaxar').then(async m => { table3d = await m.createScene(feltEl); demo = m.demoView(); table3d.onCue(onCue); table3d.setDetail(detail()); calm(); table3d.ready(); stage(); })
   .catch(e => { console.warn('3D table is off', e); feltEl.innerHTML = ''; no3d = true; render(); });
 // Deep colours that real sets come in: they stand out on green felt and never glare.
 const BACKS = ['#1d7a74', '#7d2436', '#22437f', '#7c4a22', '#5a3673', '#3a4a5e', '#9a4527'];
@@ -44,11 +47,13 @@ function stage() { // lay the 3D picture exactly under the part of the page that
   table3d.resize(Math.round(b.width), Math.round(b.height), S?.v ? (b.width < 700 ? 74 : 58) : 0);
 }
 addEventListener('resize', () => stage());
-addEventListener('pointerdown', () => { sound.unlock(); if (S?.v) sound.musicOn(true); }, { passive: true });
+// iPads only allow sound after a finger lifts, laptops already when it presses.
+for (const k of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(k, () => { sound.unlock(); if (S?.v) sound.musicOn(true); }, { passive: true });
 const CALLS = { pung: 'Pong!', chow: 'Chow!', kong: 'Kong!', win: 'Win!' };
 function react(before, v) {
   if (!before) return sound.musicOn(true);
   if (before.tick === v.tick) return;
+  if (v.stopped && !before.stopped) { ui = { ...ui, menu: false, sure: null, ideas: false, emotes: false, peek: false, board: true, cheered: true }; opened(); sound.play('win'); confetti(); return; }
   if (v.handNo !== before.handNo) { ui.peek = ui.board = ui.ideas = ui.emotes = false; table3d?.resetZoom(); if (!table3d) { sound.play('deal'); opening(v, 0); } return; }
   if (before.phase === 'arrange') { sound.play('go'); banner('Game on!'); return; }
   const e = v.event;
@@ -59,7 +64,7 @@ function react(before, v) {
   } else if (v.discards.length > before.discards.length) { sound.play('tile'); sound.sayTile(v.discards[v.discards.length - 1].t); }
   if (v.opt && !before.opt && v.phase === 'discard') { sound.play('draw'); sound.play('turn'); } else if (v.phase === 'claim' && v.opt) sound.play('turn');
 }
-const fxEl = document.getElementById('fx'), still = matchMedia('(prefers-reduced-motion: reduce)');
+const fxEl = document.getElementById('fx'), lessMotion = matchMedia('(prefers-reduced-motion: reduce)'), still = { get matches() { return lessMotion.matches || !!disk.get('calm'); } };
 function show(html, ms) { const d = document.createElement('div'); d.innerHTML = html; const nodes = [...d.childNodes]; fxEl.append(...nodes); if (ms) setTimeout(() => nodes.forEach(n => n.remove()), ms); return nodes[0]; }
 const banner = (text, cls = '') => show(`<b class="banner ${cls}">${esc(text)}</b>`, 1200);
 function confetti() {
@@ -82,27 +87,18 @@ function onCue(name) {
 }
 
 // ---------- Reactions ----------
-const faceOf = i => { const v = S?.v; if (!v) return null; return app.querySelector(`.plate.p${(i - v.seat + 4) % 4} .face`)?.getBoundingClientRect(); };
+const faceOf = i => { const v = S?.v; if (!v) return null; return app.querySelector(`.plate.p${(i - v.seat + 4) % 4} .face`); };
 function react2(from, e, to) { // draws a reaction that somebody sent
   if (disk.get('noemotes') || !S?.v || document.hidden) return;
-  const a = faceOf(from); if (!a?.width) return; const x = a.left + a.width / 2, y = a.top + a.height / 2, side = x > innerWidth * .6 ? 'r' : x < innerWidth * .4 ? 'l' : 'c', low = y > innerHeight * .55;
+  const a = faceOf(from)?.getBoundingClientRect(); if (!a?.width) return; const x = a.left + a.width / 2, side = x > innerWidth * .6 ? 'r' : x < innerWidth * .4 ? 'l' : 'c', low = a.top > innerHeight * .55;
   if (THROW[e]) {
-    const b = faceOf(to); if (!b?.width) return; const x2 = b.left + b.width / 2, y2 = b.top + b.height / 2, tileArt = `<span class="tile" style="--tw:34px">${face(['1s', 'R', '5p', 'E', '8s'][Math.floor(Math.random() * 5)])}</span>`;
-    const el = show(`<span class="flying">${e === 'tile' ? tileArt : THROW[e][0]}</span>`), peak = Math.min(y, y2) - 110; sound.play('whoosh');
-    const at = (px, py, rot, k) => ({ transform: `translate(${px}px,${py}px) translate(-50%,-50%) rotate(${rot}deg) scale(${k})` });
-    const go = still.matches ? { duration: 1 } : { duration: 620, easing: 'linear' };
-    el.animate(Array.from({ length: 13 }, (_, i) => { const t = i / 12; return at(x + (x2 - x) * t, (1 - t) ** 2 * y + 2 * t * (1 - t) * (peak - 60) + t * t * y2, t * 720, .8 + Math.sin(t * Math.PI) * .7); }), go).onfinish = () => {
-      sound.play('hit' + e[0].toUpperCase() + e.slice(1)); el.remove();
-      const bits = { tile: ['💥'], tomato: ['🍅', '🔴', '🔴'], sandal: ['💫', '💫'], water: ['💧', '💧', '💧'], rose: ['🌹', '❤️', '❤️'], chicken: ['🪶', '🪶', '🥚'], poke: ['✨'], poop: ['💩', '🟤', '🪰'] }[e];
-      if (to === S?.v?.seat) { navigator.vibrate?.(e === 'poke' ? [120, 60, 120] : 60); if (e === 'poke') banner(`${S.v.players[from].name} colek kamu!`, 'small'); }
-      if (!still.matches) for (let i = 0; i < 9; i++) { const p = show(`<span class="bit">${bits[i % bits.length]}</span>`), an = Math.random() * 6.28, d = 34 + Math.random() * 46; p.animate([at(x2, y2, 0, .5), at(x2 + Math.cos(an) * d, y2 + Math.sin(an) * d, 200, 1), { ...at(x2 + Math.cos(an) * d * 1.2, y2 + Math.sin(an) * d + 60, 380, .7), opacity: 0 }], { duration: 850, easing: 'ease-out' }).onfinish = () => p.remove(); }
-      const f = app.querySelector(`.plate.p${(to - S.v.seat + 4) % 4} .face`); if (f && !still.matches) f.animate(e === 'rose' ? [{ scale: 1 }, { scale: 1.25 }, { scale: 1 }] : [{ translate: '0' }, { translate: '-9px 2px' }, { translate: '9px -2px' }, { translate: '-6px' }, { translate: '6px' }, { translate: '0' }], 460);
-    };
+    const target = faceOf(to); if (!target) return; hurl(e, faceOf(from), target, THROW[e][0], still.matches);
+    if (to === S.v.seat) { navigator.vibrate?.(e === 'poke' ? [120, 60, 120] : 60); if (e === 'poke') banner(`${S.v.players[from].name} colek kamu!`, 'small'); }
     return;
   }
   const [icon, text] = SAY[e] || FACES[e], talk = !!SAY[e]; fxEl.querySelector(`[data-by="${from}"]`)?.remove();
   show(`<span class="bubble ${side} ${low ? 'low' : ''} ${talk ? 'talk' : 'mood'} m-${e}" data-by="${from}" style="left:${Math.min(innerWidth - 12, Math.max(12, side === 'l' ? a.left : side === 'r' ? a.right : x))}px;top:${low ? a.top - 10 : a.bottom + 10}px"><i>${icon}</i>${talk ? esc(text) : ''}</span>`, 2600);
-  if (talk) { sound.play(['lama', 'pop', 'cry', 'cool'][moodOf(e)]); sound.sayIndonesian(text.replace(/\.+$/, '')); } else sound.play(e);
+  if (!sound.sayClip(e)) sound.play(talk ? ['lama', 'pop', 'cry', 'cool'][moodOf(e)] : e);
 }
 let emoteAt = 0;
 function sendEmote(e, to) {
@@ -203,7 +199,7 @@ function fromFriend(id, m) {
   hostTick();
 }
 const deal = () => {
-  if (H.G?.phase === 'over' && H.G.length && H.G.history.length >= H.G.length) H.G = null; // that game is finished: start a new one
+  if (H.G?.phase === 'over' && H.G.length && H.G.history.length >= H.G.length) { H.G = null; if (H.usual) { H.rounds = H.usual; H.usual = 0; } } // that game is finished: start a new one
   H.G ||= E.newGame(H.seats.map((_, i) => seatName(i)), H.rules);
   H.G.rules = { ...H.rules, pay: 'discarder', sevenPairs: true }; H.G.length = H.rounds; H.next = {}; H.nextAt = null; E.startHand(H.G); H.deadline = null; changed();
 };
@@ -212,7 +208,12 @@ function setReady(i, on, tick) { // before a round starts, and again before the 
   if (G.phase === 'arrange') { if (!!G.ready[i] !== on && E.act(G, i, { type: on ? 'ready' : 'unready' })) changed(); }
   else if (G.phase === 'over' && !!H.next?.[i] !== on) { H.next = { ...H.next, [i]: on }; changed(); hostTick(); }
 }
-const extend = () => { H.rounds = H.G.history.length + 4; deal(); };
+const extend = () => { H.usual ||= H.rounds; H.rounds = H.G.length = H.G.history.length + 4; deal(); };
+function endGame() { // stop here: everyone goes to the final scores
+  const G = H?.G; if (!G) return; ui.menu = false; ui.sure = null;
+  if (!G.history.length) { H.G = null; H.next = {}; return changed(); }
+  E.stop(G); H.next = {}; H.nextAt = null; changed();
+}
 
 // ---------- Friend ----------
 async function startGuest(code) {
@@ -249,7 +250,7 @@ function receive(m) {
   if (!before || !v || before.tick !== v.tick) { ui.sel = null; ui.sent = false; }
   if (v?.opt && before?.tick !== v.tick) { if (v.phase !== 'arrange') navigator.vibrate?.(v.opt.win != null ? [80, 60, 80] : 40); }
   document.title = v?.opt ? 'Your turn! Mahjong table' : 'Mahjong table';
-  if (v) { arrange(before, v); react(before, v); } else if (newly) ui.menu = false;
+  if (v) { arrange(before, v); react(before, v); } else { if (before) { ui = {}; sound.musicOn(false); } if (newly) ui.menu = false; }
   render();
 }
 function play(a) {
@@ -377,6 +378,7 @@ function winningHand(v) { // the sets, with the last tile marked
   return `<div class="sets">${r.sets.map(x => { const k = melds.indexOf(x.type + x.tiles.join()); if (k >= 0) melds.splice(k, 1); return group(x.tiles, k >= 0); }).join('')}${group([r.pair, r.pair])}</div>`;
 }
 function result(v) {
+  if (!v.result) return board(v);
   const r = v.result, L = S.lobby, n = i => esc(v.players[i].name), won = r.type === 'win', mine = r.deltas[v.seat], value = won ? tableValue(r.fan, v.rules.table) : 0;
   const role = i => (!won ? '' : i === r.winner ? `<em class="good">${r.from == null ? 'Self-draw win' : 'Won off a discard'}</em>` : i === r.from ? '<em class="bad">Discarded it</em>' : r.from == null ? '<em>Pays half</em>' : '<em>Pays nothing</em>');
   const rows = [0, 1, 2, 3].map(i => (v.seat + i) % 4).sort((a, b) => (b === r.winner) - (a === r.winner) || (b === r.from) - (a === r.from));
@@ -414,8 +416,8 @@ function board(v) { // ranking on top, every round underneath
     <div class="scroll"><table class="log"><thead><tr><th scope="col">Round</th>${v.players.map(p => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead>
       <tbody>${v.history.map((h, k) => `<tr><th scope="row">${k + 1}<small>${h.type === 'draw' ? 'no winner' : `${h.fan} fan`}</small></th>${h.deltas.map((d, i) => `<td class="${i === h.winner ? 'w' : ''}"><span class="${d > 0 ? 'good' : d < 0 ? 'bad' : ''}">${d ? signed(d) : '0'}</span>${i === h.winner ? `<small>${h.from == null ? 'self-draw' : 'won'}</small>` : i === h.from ? '<small>discarded</small>' : ''}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="5">No rounds finished yet.</td></tr>'}</tbody>
       <tfoot><tr><th scope="row">Total</th>${v.players.map(p => `<td><b>${fmt(p.score)}</b></td>`).join('')}</tr></tfoot></table></div>
-    <div class="acts">${v.final ? (H ? '<button class="btn move gold" data-act="deal">Play a new game</button><button class="btn move blue" data-act="extend">4 more rounds</button>' : `<p>Waiting for ${esc(L.seats[0].name)}.</p>`) : ''}<button class="btn move blue" data-act="board">${over ? 'Back to the round' : 'Back to the game'}</button>
-      <button class="btn move blue" data-act="sharescore">Share scores</button></div></section>`;
+    <div class="acts">${v.final ? (H ? '<button class="btn move gold" data-act="deal">Play a new game</button><button class="btn move blue" data-act="extend">4 more rounds</button>' : `<p>Waiting for ${esc(L.seats[0].name)}.</p>`) : ''}${v.stopped ? '' : `<button class="btn move blue" data-act="board">${over ? 'Back to the round' : 'Back to the game'}</button>`}
+      <button class="btn move blue" data-act="sharescore">Share scores</button>${v.final ? '<button class="btn move skip" data-act="leave">Leave table</button>' : ''}</div></section>`;
 }
 function help() {
   const rows = ids => `<ul class="fans">${ids.map(id => `<li><span><b>${FAN[id].n}</b> ${FAN[id].w}</span><b class="num">${FAN[id].f}</b></li>`).join('')}</ul>`, table = S?.lobby?.rules?.table || 'half';
@@ -489,12 +491,12 @@ function table() {
   const advice = adv ? (o && !o.ready && adv.text ? adv.text : `Aim for ${adv.goal}.`) : '';
   const hint = adv?.a?.type === 'discard' && o ? ui.mine.lastIndexOf(adv.a.tile) : -1;
   const warn = guest?.gone ? `No signal from ${esc(L.seats[0].name)}'s phone. The game continues when they open the page again.` : H && !H.solo && !H.up ? 'Your internet dropped. Reconnecting.' : '';
-  return `<header class="hud" data-key="hud"><button class="chip" data-act="menu" aria-expanded="${!!ui.menu}">Menu</button><button class="chip" data-act="board">Scores</button><span class="chip"><span><b>Round ${over ? v.history.length : v.history.length + 1}${v.length ? ` of ${v.length}` : ''}</b>, ${v.wall} left</span></span></header>
+  return `<header class="hud" data-key="hud"><button class="chip" data-act="menu" aria-expanded="${!!ui.menu}">Menu</button><button class="chip" data-act="board">Scores</button><button class="chip" data-act="exit">Exit</button><span class="chip"><span><b>Round ${over ? v.history.length : v.history.length + 1}${v.length ? ` of ${v.length}` : ''}</b>, ${v.wall} left</span></span></header>
     ${ui.menu ? `<div class="sheet stack menu" data-key="menu"><p>${L.solo ? 'Practice table.' : `Table ${net.showCode(L.code)}.`} ${WIND_NAMES[v.round]} is the table wind. A hand needs at least ${v.rules.minFan} fan to win.</p>
       ${[['music', 'Music'], ['fx', 'Sound effects'], ['voice', 'Voice']].map(([k, n]) => `<div class="vol"><label for="vol-${k}">${n}</label><input type="range" id="vol-${k}" min="0" max="100" step="5" value="${sound.level[k]}" data-vol="${k}"><output>${sound.level[k] || 'off'}</output></div>`).join('')}
-      <div><span class="lab" id="tonguelab">Voice language</span><div class="tabs light" role="group" aria-labelledby="tonguelab">${Object.entries(sound.TONGUES).map(([k, n]) => `<button data-act="tongue" data-v="${k}" aria-pressed="${sound.tongue === k}">${n}</button>`).join('')}</div>${sound.hasVoice(sound.tongue) ? '' : `<p class="help">This device has no ${sound.TONGUES[sound.tongue]} voice installed, so ${sound.tongue === 'zh' ? 'you will hear English' : 'it may sound odd or stay silent'}. You can add voices in the phone's text-to-speech settings.</p>`}</div>
-      <div class="opts">${[['tips', 'Tips', tips], ['emotes', 'Reactions', !disk.get('noemotes')], ['numbers', 'Tile numbers', !!disk.get('numbers')]].map(([k, n, on]) => `<button class="opt" data-act="set" data-v="${k}" ${on == null ? '' : `aria-pressed="${on}"`}>${n}${on == null ? '' : `: ${on ? 'on' : 'off'}`}</button>`).join('')}</div>
-      <div class="row">${L.solo ? '' : '<button class="btn line" data-act="invite">Send link to friends</button>'}<button class="btn line" data-act="help">How points work</button></div><div class="row between"><button class="link danger" data-act="leave">Leave table</button><button class="link" data-act="menu">Close menu</button></div></div>` : ''}
+      <div><span class="lab" id="tonguelab">Voice language</span><div class="tabs light" role="group" aria-labelledby="tonguelab">${Object.entries(sound.TONGUES).map(([k, n]) => `<button data-act="tongue" data-v="${k}" aria-pressed="${sound.tongue === k}">${n}</button>`).join('')}</div></div>
+      <div class="opts">${[['tips', 'Tips', tips], ['emotes', 'Reactions', !disk.get('noemotes')], ['numbers', 'Tile numbers', !!disk.get('numbers')], ['calm', 'Animations', !disk.get('calm')], ...(table3d ? [['detail', 'Extra detail', detail()]] : [])].map(([k, n, on]) => `<button class="opt" data-act="set" data-v="${k}" ${on == null ? '' : `aria-pressed="${on}"`}>${n}${on == null ? '' : `: ${on ? 'on' : 'off'}`}</button>`).join('')}</div>
+      <div class="row">${L.solo ? '' : '<button class="btn line" data-act="invite">Send link to friends</button>'}<button class="btn line" data-act="help">How points work</button></div>${ui.sure ? sure(v) : `<div class="row exits">${H ? '<button class="btn end" data-act="ask" data-v="end">End game</button>' : ''}<button class="btn end" data-act="ask" data-v="leave">Leave table</button></div>`}<button class="link" data-act="menu">Close menu</button></div>` : ''}
     <section class="stage" data-key="stage" data-act="zoom" aria-label="Table. ${last >= 0 ? `Last discard: ${tileName(v.discards[last].t)}` : 'No discards yet'}">
       ${plate(3)}${plate(2)}${plate(1)}
       ${no3d && !over ? `<div class="pool">${v.players.map(p => (p.melds.length || p.flowers.length ? `<div class="melds" title="${esc(p.name)}">${p.melds.map(meldHtml).join('')}${p.flowers.map(t => tile(t)).join('')}</div>` : '')).join('')}<div class="hand">${v.discards.map((d, i) => tile(d.t, i === last ? 'last' : '')).join('')}</div></div>` : ''}
@@ -508,7 +510,13 @@ function table() {
       ${advice ? `<p class="advice" data-key="advice"><b>Tip</b> ${esc(advice)}</p>` : ''}
       ${over ? '<div class="row between"><button class="btn move gold" data-act="peek">Show the result</button></div>' : `<div class="hand mine ${waiting ? 'dealt' : ''}" data-key="mine">${ui.mine.map((t, i) => `<button class="tile ${ui.sel === i ? 'sel' : ''} ${i === ui.got ? 'got' : ''} ${i === hint ? 'hint' : ''}" ${waiting ? `style="${i < (ui.shown >= 16 ? 99 : ui.shown) ? `animation-delay:${(i % 4) * 35}ms` : 'display:none'}"` : ''} data-act="tile" data-v="${i}" aria-label="${tileName(t)}${i === ui.got ? ', just drawn' : ''}${i === hint ? ', suggested discard' : ''}">${face(t)}</button>`).join('')}</div>`}
     </section>
-    ${ui.board ? `<div class="over" data-key="board">${board(v)}</div>` : ui.ideas && !over ? `<div class="over" data-key="ideas">${ideasView(v)}</div>` : over && !ui.peek ? `<div class="over" data-key="result${v.handNo}">${result(v)}</div>` : ''}`;
+    ${ui.board || v.stopped ? `<div class="over" data-key="board">${board(v)}</div>` : ui.ideas && !over ? `<div class="over" data-key="ideas">${ideasView(v)}</div>` : over && !ui.peek ? `<div class="over" data-key="result${v.handNo}">${result(v)}</div>` : ''}`;
+}
+function sure(v) { // asks once more before something that affects the game
+  const end = ui.sure === 'end', friends = S.lobby.seats.some((s, i) => i && !s.computer), mid = v.phase !== 'over';
+  const text = end ? (v.history.length ? `Finish now and show the final scores${friends ? ' to everyone' : ''}?${mid ? ' This unfinished round won\'t count.' : ''}` : 'No round is finished yet, so there are no scores. Go back to the table settings?')
+    : H ? (friends ? 'You are the host, so the game pauses for everyone until you continue it. To finish properly, use End game.' : 'Your game is saved. You can continue it from the start page.') : 'The computer takes over your seat. The others keep playing.';
+  return `<div class="note stack" role="alertdialog" aria-label="${end ? 'End game' : 'Leave table'}"><p>${text}</p><div class="row"><button class="btn end grow" data-act="${end ? 'endgame' : 'leave'}">${end ? 'End game' : 'Leave table'}</button><button class="btn line grow" data-act="ask" data-v="">Keep playing</button></div></div>`;
 }
 function joining() {
   const slow = Date.now() - guest.since > 12000 && !guest.heard;
@@ -534,7 +542,7 @@ function clock() {
   el.textContent = s == null || s > (S.v?.phase === 'arrange' ? 99 : 20) ? '' : Math.max(0, s); el.classList.toggle('low', s != null && s <= 10);
 }
 if (disk.get('pic') == null) disk.set('pic', Math.floor(Math.random() * COUNT));
-setInterval(clock, 500); showNumbers(disk.get('numbers'));
+setInterval(clock, 500); showNumbers(disk.get('numbers')); calm();
 let toastTimer;
 function toast(text) { toastEl.innerHTML = `<div>${esc(text)}</div>`; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.innerHTML = ''; }, 3500); }
 
@@ -543,8 +551,8 @@ const start = f => f.catch(e => { console.error(e); leave(); render(); toast('Co
 const acts = {
   home: () => { history.replaceState(null, '', location.pathname); render(); },
   solo: () => { ui.solo = true; start(startHost()); }, resumesolo: () => start(startHost(disk.get('solo'))), resume: () => start(startHost(disk.get('host'))),
-  deal: () => { ui.board = ui.peek = ui.cheered = false; deal(); }, menu: () => { ui.menu = !ui.menu; render(); }, zoom: () => table3d?.toggleZoom(), peek: () => { ui.peek = !ui.peek; render(); },
-  set: k => { if (k === 'tips') disk.set('notips', !disk.get('notips')); else if (k === 'numbers') { disk.set('numbers', !disk.get('numbers')); showNumbers(disk.get('numbers')); } else if (k === 'emotes') disk.set('noemotes', !disk.get('noemotes')); render(); },
+  deal: () => { ui.board = ui.peek = ui.cheered = false; deal(); }, menu: () => { ui.menu = !ui.menu; ui.sure = null; render(); }, exit: () => { ui.menu = true; ui.board = ui.ideas = ui.emotes = false; ui.sure = null; render(); app.querySelector('.exits')?.scrollIntoView({ block: 'nearest' }); }, ask: v => { ui.sure = v || null; render(); app.querySelector('.menu [role=alertdialog]')?.scrollIntoView({ block: 'nearest' }); }, endgame: () => endGame(), zoom: () => table3d?.toggleZoom(), peek: () => { ui.peek = !ui.peek; render(); },
+  set: k => { if (k === 'tips') disk.set('notips', !disk.get('notips')); else if (k === 'numbers') { disk.set('numbers', !disk.get('numbers')); showNumbers(disk.get('numbers')); } else if (k === 'emotes') disk.set('noemotes', !disk.get('noemotes')); else if (k === 'calm') { disk.set('calm', !disk.get('calm')); calm(); } else if (k === 'detail') { disk.set('detail', !detail()); table3d?.setDetail(detail()); } render(); },
   pic: v => { const f = app.querySelector('#name'); if (f?.value) disk.set('name', f.value.trim().slice(0, 14)); disk.set('pic', +v); render(); },
   help: () => { ui.help = !ui.help; ui.menu = false; render(); }, board: () => { ui.board = !ui.board; ui.menu = false; if (ui.board && S.v.final && !ui.cheered) { ui.cheered = true; confetti(); sound.play('win'); } render(); },
   saytab: v => { ui.saytab = +v; render(); }, tongue: v => { sound.setTongue(v); sound.sayTile('R'); render(); },
@@ -552,9 +560,8 @@ const acts = {
   emote: k => { sendEmote(k, THROW[k] ? (ui.target != null && ui.target !== S.v.seat ? ui.target : (S.v.seat + 1) % 4) : null); ui.emotes = false; render(); }, target: v => { ui.target = +v; render(); }, sort: () => { ui.mine = sortTiles(ui.mine); ui.got = -1; keepOrder(); sound.play('deal'); render(); }, extend: () => extend(),
   sharescore: async () => { const v = S.v, text = `Mahjong scores after ${v.history.length} rounds\n${[...v.players].sort((a, b) => b.score - a.score).map((p, i) => `${i + 1}. ${p.name}: ${fmt(p.score)}`).join('\n')}`; try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e.name === 'AbortError') return; } navigator.clipboard?.writeText(text).then(() => toast('Scores copied. Paste them in your group chat.')); },
   leave: () => {
-    if (H && !H.solo && H.seats.some(s => s.id) && !confirm('You are the host. If you leave, the game stops for everyone until you continue it.')) return;
     if (guest) { timers.forEach(clearInterval); guest.net?.send({ k: 'bye' }); disk.del('last'); }
-    ui = {}; setTimeout(() => { leave(); history.replaceState(null, '', location.pathname); render(); }, guest ? 150 : 0);
+    setTimeout(() => { ui = {}; leave(); history.replaceState(null, '', location.pathname); render(); }, guest ? 150 : 0);
   },
   invite: async () => {
     const text = `Play mahjong with me: ${link()}`;
