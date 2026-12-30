@@ -1,5 +1,6 @@
 import * as R from './scoring.js';
-import { tile, hand, face } from './tiles.js';
+import { tile, hand, face, showNumbers } from './tiles.js';
+showNumbers(true);
 import * as store from './store.js';
 import { getKey, setKey, shrink, readTiles } from './reader.js';
 
@@ -167,8 +168,8 @@ function scoreView() {
     <div class="opts" style="grid-template-columns:1fr">${opt('concealed', '', s.concealed, 'Hidden hand', 'Never took a discard to make an open set')}
       ${s.concealed && res.asksPairWait || s.pairWait && s.from !== 'self' ? opt('pairWait', '', s.pairWait, 'The last tile finished the pair', 'Decides whether the triplets are all hidden') : ''}
       ${specials(s).map(id => opt('special', id, s.special.includes(id), R.FAN[id].n, R.FAN[id].w)).join('')}</div>` : ''}
-    <details><summary>Round wind ${R.WIND_NAMES[s.round]}${ui.practice ? '' : `, dealer ${names[s.dealer]}`}</summary><div class="stack">
-      ${choose('round', 'Round wind', s.round, R.WIND_NAMES.map((w, i) => [i, w]))}
+    <details><summary>Table wind ${R.WIND_NAMES[s.round]}${ui.practice ? '' : `, dealer ${names[s.dealer]}`}</summary><div class="stack">
+      ${choose('round', 'Table wind', s.round, R.WIND_NAMES.map((w, i) => [i, w]))}
       ${ui.practice ? '' : choose('dealer', 'Dealer', s.dealer, names.map((p, i) => [i, p]))}
       <p class="help">Worked out from the hands so far. Change it if you lost track.</p></div></details>
   </section>

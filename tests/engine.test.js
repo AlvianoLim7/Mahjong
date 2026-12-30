@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../play/engine.js';
-import { decide, distance } from '../play/bot.js';
+import { decide, distance, advise } from '../play/bot.js';
 import { scoreHand } from '../js/scoring.js';
 const T = s => s.split(' ').filter(Boolean);
 const FILL = T('1m 4m 7m 2s 5s 8s 3p 6p 9p E S W N');
+const deal = G => { E.startHand(G); for (let p = 0; p < 4; p++) E.act(G, p, { type: 'ready' }); };
 // A game with chosen hands. Player 0 is East and holds 14 tiles.
 function table(hands, wall = T('1p 1p 1p 1p 2p 2p 2p 2p'), rules = {}) {
   const G = E.newGame(['A', 'B', 'C', 'D'], { minFan: 0, flowers: false, ...rules });
-  E.startHand(G); hands.forEach((h, i) => { if (h) G.hands[i] = T(h); }); G.wall = [...wall]; G.drawn = G.hands[0].at(-1);
+  deal(G); hands.forEach((h, i) => { if (h) G.hands[i] = T(h); }); G.wall = [...wall]; G.drawn = G.hands[0].at(-1);
   return G;
 }
 const total = G => G.wall.length + G.discards.length + G.hands.flat().length + G.melds.flat().flatMap(m => m.tiles).length + G.flowers.flat().length;
@@ -69,10 +70,10 @@ test('nobody sees another hand', () => {
 for (const minFan of [1, 3]) test(`computers play 250 hands, ${minFan} fan minimum`, () => {
   const G = E.newGame(['A', 'B', 'C', 'D'], { minFan }); let wins = 0, fans = 0; const t0 = Date.now(); let moves = 0;
   for (let i = 0; i < 250; i++) {
-    E.startHand(G); assert.equal(total(G), 144);
+    deal(G); assert.equal(total(G), 144);
     for (let n = 0; G.phase !== 'over'; n++) {
       assert.ok(n < 900, 'stuck'); const tick = G.tick, p = [0, 1, 2, 3].find(q => E.options(G, q));
-      assert.notEqual(p, undefined); assert.ok(E.act(G, p, decide(G, p)));  assert.ok(G.tick >= tick); moves++;
+      assert.notEqual(p, undefined); if (i < 40) { const tip = advise(G, p); assert.ok(tip.goal && tip.text && !/undefined|NaN/.test(tip.text + tip.goal)); } assert.ok(E.act(G, p, decide(G, p)));  assert.ok(G.tick >= tick); moves++;
       assert.equal(total(G), 144);
     }
     if (G.result.type === 'win') { wins++; fans += G.result.fan; assert.ok(G.result.fan >= minFan); }
@@ -80,4 +81,13 @@ for (const minFan of [1, 3]) test(`computers play 250 hands, ${minFan} fan minim
   }
   console.log(`min ${minFan}: ${wins}/250 won, average ${(fans / wins).toFixed(1)} fan, ${((Date.now() - t0) / moves).toFixed(2)} ms a move`);
   assert.ok(wins > 100);
+});
+
+test('nobody plays until everyone is ready, and rounds are remembered', () => {
+  const G = E.newGame(['A', 'B', 'C', 'D'], { minFan: 1 }); G.length = 2; E.startHand(G);
+  assert.equal(G.phase, 'arrange'); assert.equal(E.act(G, 0, { type: 'discard', tile: G.hands[0][0] }), false);
+  for (const p of [2, 0, 3]) E.act(G, p, { type: 'ready' }); assert.equal(G.phase, 'arrange'); assert.equal(E.options(G, 0), null);
+  E.act(G, 1, { type: 'ready' }); assert.equal(G.phase, 'discard');
+  for (let k = 0; k < 2; k++) { if (k) deal(G); while (G.phase !== 'over') { const p = [0, 1, 2, 3].find(q => E.options(G, q)); E.act(G, p, decide(G, p)); } assert.equal(E.view(G, 0).final, k === 1); }
+  assert.equal(G.history.length, 2); assert.deepEqual([0, 1, 2, 3].map(i => G.history.reduce((n, h) => n + h.deltas[i], 0)), G.scores);
 });

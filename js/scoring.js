@@ -247,7 +247,7 @@ export const FAN = {
   greenDragon: { n: 'Green dragon set', zh: '發財', f: 1, w: 'Three or four green dragons.', ex: T('G G G') },
   whiteDragon: { n: 'White dragon set', zh: '白板', f: 1, w: 'Three or four white dragons.', ex: T('B B B') },
   seatWind: { n: 'Your seat wind', zh: '門風', f: 1, w: 'Three or four of the wind you are sitting at.', ex: T('S S S') },
-  roundWind: { n: 'Round wind', zh: '圈風', f: 1, w: 'Three or four of the wind of this round.', ex: T('E E E') },
+  roundWind: { n: 'Table wind', zh: '圈風', f: 1, w: 'Three or four of the table wind. It starts as East and changes after everyone has been dealer.', ex: T('E E E') },
   mixedEnds: { n: 'Ones, nines and honors', zh: '花么九', f: 1, w: 'Triplets of only 1s, 9s, winds and dragons. All triplets adds 3 more.', ex: T('1m 1m 1m 9s 9s 9s 9p 9p 9p N N N R R') },
   smallDragons: { n: 'Small three dragons', zh: '小三元', f: 3, w: 'Two dragon sets and a pair of the third. With the two sets, 5 in total.', ex: T('R R R G G G B B 2m 3m 4m 7p 7p 7p') },
   bigDragons: { n: 'Big three dragons', zh: '大三元', f: 5, w: 'Sets of all three dragons. With the three sets, 8 in total.', ex: T('R R R G G G B B B 2m 3m 4m 7p 7p') },

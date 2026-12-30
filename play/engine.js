@@ -16,19 +16,18 @@ const count = (hand, t) => hand.filter(x => x === t).length;
 export const seatWind = (G, p) => (p - G.dealer + 4) % 4;
 
 export const newGame = (names, rules = {}) => ({
-  rules: { ...DEFAULT_RULES, ...rules }, names, scores: [0, 0, 0, 0], dealer: 0, round: 0, handNo: 0, tick: 0, phase: 'idle' });
+  rules: { ...DEFAULT_RULES, ...rules }, names, scores: [0, 0, 0, 0], dealer: 0, round: 0, handNo: 0, tick: 0, phase: 'idle', history: [], length: 0 });
 
 export function startHand(G, wall = shuffledWall(G.rules)) {
   if (G.result) Object.assign(G, nextDeal([{ ...G.result, dealer: G.dealer, round: G.round }]));
   Object.assign(G, { handNo: G.handNo + 1, wall: [...wall], hands: [[], [], [], []], melds: [[], [], [], []], flowers: [[], [], [], []],
-    discards: [], last: null, can: {}, claims: {}, result: null, chain: 0, calls: 0, event: null });
+    discards: [], last: null, can: {}, claims: {}, result: null, chain: 0, calls: 0, event: null, ready: {} });
   for (let i = 0; i < 4; i++) { const p = (G.dealer + i) % 4; G.hands[p] = G.wall.splice(0, i ? 13 : 14); }
   for (let i = 0; i < 4; i++) {
     const p = (G.dealer + i) % 4;
     let k; while ((k = G.hands[p].findIndex(isBonus)) >= 0) { G.flowers[p].push(...G.hands[p].splice(k, 1)); G.hands[p].push(G.wall.pop()); }
-    G.hands[p] = sortTiles(G.hands[p]);
   }
-  G.replacement = false; G.turn = G.dealer; G.drawn = G.hands[G.dealer][13]; G.phase = 'discard'; G.tick++;
+  G.replacement = false; G.turn = G.dealer; G.drawn = G.hands[G.dealer][13]; G.phase = 'arrange'; G.tick++; // everyone gets time to arrange their tiles
 }
 
 // Draws a tile, setting flowers aside and replacing them from the back of the wall.
@@ -45,6 +44,7 @@ function draw(G, p, fromBack) {
 function finish(G, result) {
   G.result = result; G.phase = 'over'; G.can = {}; G.drawn = null; G.tick++;
   result.deltas.forEach((d, i) => { G.scores[i] += d; });
+  G.history.push({ dealer: G.dealer, round: G.round, type: result.type, winner: result.winner, from: result.from, fan: result.fan, deltas: result.deltas });
 }
 const nobody = G => finish(G, { type: 'draw', deltas: [0, 0, 0, 0] });
 function beginTurn(G, p) {
@@ -70,6 +70,7 @@ export function check(G, p, tile = null, robbing = false) {
 
 /** What player p may do right now, or null. */
 export function options(G, p) {
+  if (G.phase === 'arrange') return G.ready[p] ? null : { ready: true };
   if (G.phase === 'claim') return p in G.claims ? null : G.can[p] || null;
   if (G.phase !== 'discard' || G.turn !== p) return null;
   const o = { discard: true, kongs: [] };
@@ -150,6 +151,12 @@ function afterKong(G, p) {
 export function act(G, p, a) {
   const o = options(G, p);
   if (!o || !a) return false;
+  if (G.phase === 'arrange') {
+    if (a.type !== 'ready') return false;
+    G.ready[p] = true;
+    if ([0, 1, 2, 3].every(q => G.ready[q])) { G.phase = 'discard'; G.tick++; }
+    return true;
+  }
   if (G.phase === 'claim') {
     const ok = a.type === 'pass' || (a.type === 'win' && o.win != null) || (a.type === 'pung' && o.pung) || (a.type === 'kong' && o.kong) ||
       (a.type === 'chow' && o.chow?.some(r => r.join() === a.tiles?.join()));
@@ -160,7 +167,7 @@ export function act(G, p, a) {
   }
   if (a.type === 'win' && o.win != null) { win(G, p, null, null); return true; }
   if (a.type === 'discard' && G.hands[p].includes(a.tile)) {
-    take(G.hands[p], [a.tile]); G.hands[p] = sortTiles(G.hands[p]);
+    take(G.hands[p], [a.tile]);
     G.discards.push({ t: a.tile, p }); G.last = { tile: a.tile, from: p }; G.drawn = null; G.event = { p, type: 'discard' };
     openClaims(G, q => claimsFor(G, q, a.tile, p), () => drawForNext(G));
     return true;
@@ -181,7 +188,7 @@ export function act(G, p, a) {
 
 /** Tiles that would complete player p's hand, with the fan they'd give off a discard. */
 export function waits(G, p) {
-  if (!G.hands || G.hands[p].length % 3 !== 1 || G.phase === 'over') return [];
+  if (!G.hands || G.hands[p].length % 3 !== 1 || G.phase === 'over' || G.phase === 'arrange') return [];
   const seen = [...G.hands.flatMap((h, i) => (i === p ? h : [])), ...G.melds.flat().filter(m => !m.hidden).flatMap(m => m.tiles),
     ...G.melds[p].filter(m => m.hidden).flatMap(m => m.tiles), ...G.discards.map(d => d.t)];
   const was = G.last; G.last = null; // judge as an ordinary discard
@@ -197,8 +204,8 @@ export function view(G, p) {
   return {
     seat: p, tick: G.tick, phase: G.phase, turn: G.turn, dealer: G.dealer, round: G.round, handNo: G.handNo, wall: G.wall.length, rules: G.rules,
     hand: G.hands[p], drawn: G.turn === p ? G.drawn : null, discards: G.discards, last: G.phase === 'claim' ? G.last : null, event: G.event,
-    opt: options(G, p), waits: waits(G, p), result: G.result,
-    players: G.names.map((name, i) => ({ name, score: G.scores[i], count: G.hands[i].length, flowers: G.flowers[i], hand: over ? sortTiles(G.hands[i]) : null,
+    opt: options(G, p), waits: waits(G, p), result: G.result, history: G.history, length: G.length, final: over && G.length > 0 && G.history.length >= G.length,
+    players: G.names.map((name, i) => ({ name, score: G.scores[i], count: G.hands[i].length, ready: !!G.ready[i], flowers: G.flowers[i], hand: over ? sortTiles(G.hands[i]) : null,
       melds: G.melds[i].map(m => (m.hidden && i !== p && !over ? { type: 'kong', hidden: true, tiles: [] } : m)) })),
   };
 }

@@ -4,16 +4,16 @@ import { face } from '../js/tiles.js';
 import { ALL_TILES } from '../js/scoring.js';
 
 const W = 1, H = 1.36, D = .8, COLS = 8, ROWS = 6, CW = 192, CH = 256, MAX = 220;
-const IVORY = '#fffaf0', JADE = '#0f8a5f';
+const IVORY = '#fffaf0', JADE = '#1d7a74';
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
 // All tile faces in one picture. Letters are drawn separately, because fonts don't load inside SVG pictures.
 async function atlas() {
-  await Promise.all([document.fonts.load('40px TileZh', '東中發萬一梅春'), document.fonts.load('800 20px SofiaX', '123')]).catch(() => {});
+  await Promise.all([document.fonts.load('40px TileInk', '東中發萬一梅春'), document.fonts.load('800 20px SofiaX', '123')]).catch(() => {});
   const c = canvas(COLS * CW, ROWS * CH), g = c.getContext('2d');
   g.fillStyle = IVORY; g.fillRect(0, 0, c.width, c.height);
   await Promise.all(ALL_TILES.map(async (t, n) => {
-    const doc = new DOMParser().parseFromString(face(t).replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"'), 'image/svg+xml');
+    const doc = new DOMParser().parseFromString(face(t, false).replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"'), 'image/svg+xml');
     const words = [...doc.querySelectorAll('text')].map(e => { e.remove(); return e; });
     const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(doc));
     await img.decode();
@@ -22,8 +22,8 @@ async function atlas() {
       g.save(); g.translate(x + CW * .05 + dx, y + CH * .05 + dy); g.globalAlpha = soft ? .35 : 1;
       g.drawImage(img, 0, 0, 60 * k, 80 * k);
       for (const e of words) {
-        const zh = e.getAttribute('class') === 'zh', at = a => +e.getAttribute(a);
-        g.font = `${zh ? '' : '800 '}${at('font-size') * k}px ${zh ? 'TileZh, serif' : 'SofiaX, sans-serif'}`;
+        const zh = e.getAttribute('class') === 'ink', at = a => +e.getAttribute(a);
+        g.font = `${zh ? '' : '800 '}${at('font-size') * k}px ${zh ? 'TileInk, serif' : 'SofiaX, sans-serif'}`;
         g.textAlign = e.getAttribute('text-anchor') === 'middle' ? 'center' : 'left'; g.fillStyle = e.getAttribute('fill');
         g.fillText(e.textContent, at('x') * k, at('y') * k);
       }
@@ -60,7 +60,7 @@ function layout(v) {
   const seen = [0, 0, 0, 0], SD = 1.4;
   v.discards.forEach((d, i) => {
     const k = rel(d.p), n = seen[k]++, row = Math.min(2, Math.floor(n / 6)), col = n - row * 6, last = i === v.discards.length - 1;
-    add(`d${d.p}-${n}`, d.t, place(k, (col - 2.5) * W * SD * 1.03, D * SD / 2, 5.32 + row * H * SD * 1.03, UP, SD), { tint: last && !over ? [1.12, .86, .3] : null, from: k, isNew: last });
+    add(`d${d.p}-${n}`, d.t, place(k, (col - 2.5) * W * SD * 1.03, D * SD / 2, 5.32 + row * H * SD * 1.03, UP, SD), { tint: last ? [1.12, .86, .3] : null, from: k, isNew: last, last });
   });
   v.players.forEach((p, i) => {
     const k = rel(i), me = k === 0, s = me ? 1.1 : .86, z = me ? 11.95 : 12.1;
@@ -128,6 +128,9 @@ export async function createScene(host) {
   };
   const mesh = new T.InstancedMesh(geo, mat, MAX); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
 
+  // A gold arrow over the latest discard.
+  const arrow = new T.Mesh(new T.ConeGeometry(.42, .85, 20), new T.MeshStandardMaterial({ color: '#ffb81f', emissive: '#c97a00', emissiveIntensity: .7, roughness: .35, metalness: .3 })); arrow.rotation.x = Math.PI; arrow.castShadow = true; arrow.visible = false; scene.add(arrow);
+
   let tiles = new Map(), frameId = 0, zoom = false, view = null, size = [0, 0, 0], cam = null;
   const m4 = new T.Matrix4(), sc = new T.Vector3(), pv = new T.Vector3(), qv = new T.Quaternion(), slow = matchMedia('(prefers-reduced-motion: reduce)');
   const ease = x => 1 - (1 - x) ** 3;
@@ -181,11 +184,11 @@ export async function createScene(host) {
       g.setTransform(1, 0, 0, 1, S / 2, S / 2); g.rotate(-k * Math.PI / 2);
       g.beginPath(); g.moveTo(-S / 2 + 26, S / 2 - 12); g.lineTo(S / 2 - 26, S / 2 - 12); g.lineTo(S / 2 - 178, S / 2 - 164); g.lineTo(-S / 2 + 178, S / 2 - 164); g.closePath();
       g.fillStyle = on ? '#e8a713' : '#22302f'; g.fill();
-      g.fillStyle = on ? '#241700' : i === v.dealer ? '#ffcb3d' : '#bcd8cf'; g.font = '78px TileZh, serif'; g.fillText('東南西北'[(i - v.dealer + 4) % 4], -118, S / 2 - 84);
+      g.fillStyle = on ? '#241700' : i === v.dealer ? '#ffcb3d' : '#bcd8cf'; g.font = '86px TileInk, serif'; g.fillText('東南西北'[(i - v.dealer + 4) % 4], -118, S / 2 - 84);
       g.fillStyle = on ? '#241700' : '#fff'; g.font = '800 92px SofiaX, sans-serif'; g.fillText(v.players[i].score.toLocaleString('en', { maximumFractionDigits: 1 }).replace('-', '−'), 44, S / 2 - 82, 230);
     }
     g.setTransform(1, 0, 0, 1, S / 2, S / 2);
-    g.fillStyle = '#7fe3bf'; g.font = '104px TileZh, serif'; g.fillText('東南西北'[v.round], 0, -62);
+    g.fillStyle = '#7fe3bf'; g.font = '112px TileInk, serif'; g.fillText('東南西北'[v.round], 0, -62);
     g.fillStyle = '#fff'; g.font = '800 128px SofiaX, sans-serif'; g.fillText(v.wall, 0, 52); g.font = '700 44px SofiaX, sans-serif'; g.fillStyle = '#9fbab2'; g.fillText('tiles left', 0, 128);
     ct.needsUpdate = true;
   }
@@ -198,9 +201,10 @@ export async function createScene(host) {
       const old = prev.get(b.key), to = { p: b.p, q: b.q, s: b.s }; let a = null, lift = 0;
       if (old && !fresh) { if (old.b.p.distanceTo(b.p) > .01 || old.b.q.angleTo(b.q) > .01) a = old.t0 ? { ...old.b } : old.b; }
       else if (!fresh && b.from != null && (b.key[0] !== 'd' || b.isNew)) { a = hand(b.from); lift = 1.1; }
-      next.set(b.key, { t: b.t, tint: b.tint, a: a && !still ? a : to, b: to, t0: a && !still ? now : 0, ms: 300, lift });
+      next.set(b.key, { t: b.t, tint: b.tint, last: b.last, a: a && !still ? a : to, b: to, t0: a && !still ? now : 0, ms: 300, lift });
     }
-    tiles = next; consoleFace(v); wake();
+    tiles = next; const top = [...next.values()].find(o => o.last); arrow.visible = !!top && !v.demo; if (top) arrow.position.set(top.b.p.x, 2.35, top.b.p.z);
+    consoleFace(v); wake();
   }
   renderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault()); renderer.domElement.addEventListener('webglcontextrestored', wake);
   return {

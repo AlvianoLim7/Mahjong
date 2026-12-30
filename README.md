@@ -69,6 +69,10 @@ Groups differ on these numbers, so agree on them before you play. Fan values fol
 
 A full Hong Kong mahjong game for up to four friends at `https://YOUR-NAME.github.io/REPOSITORY/play/`. No setup needed.
 
+- Tiles are dealt unsorted. Everyone gets time to arrange them by dragging, then taps **I'm ready**. Drag a tile onto the table to discard it.
+- Tips suggest a move and say why. Turn tips, music, sounds and small tile numbers on or off in **Menu**.
+- Every round ends with an explanation of the points, and the game ends with a ranking and a round-by-round table.
+- Off a discard, only the discarder pays. On a self-draw, each of the other three pays half the table value.
 - One person opens a table and sends the link. Bots fill the empty seats, and there is a practice mode against bots only.
 - **The host's phone runs the game.** Keep that page open and the screen on. If it closes, everyone waits until the host opens the page again in the same browser, and then the game continues.
 - If a friend loses connection, a bot plays for them until they return.
@@ -78,4 +82,4 @@ A full Hong Kong mahjong game for up to four friends at `https://YOUR-NAME.githu
 ## For developers
 
 No build step. `play/three.js` is a bundled copy of three.js (MIT) for the 3D table. Run locally with `python3 -m http.server`, and test the scoring with `node --test tests/*.test.js`.
-`js/firebase.js` is a bundled copy of the Firebase web SDK 13.5.1 (Apache 2.0). Fonts: Sofia Sans and Noto Serif TC (SIL Open Font License).
+`js/firebase.js` is a bundled copy of the Firebase web SDK 13.5.1 (Apache 2.0). Fonts: Sofia Sans and Noto Serif TC and Yuji Boku (SIL Open Font License).

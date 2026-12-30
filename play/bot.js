@@ -1,6 +1,6 @@
 // Computer player. It only looks at its own hand and what is on the table.
 import { options, seatWind } from './engine.js';
-import { PLAY_TILES, WINDS, DRAGONS } from '../js/scoring.js';
+import { PLAY_TILES, WINDS, DRAGONS, SUITS, tileName } from '../js/scoring.js';
 
 const memo = new Map();
 // For one suit: the most half-finished sets possible for each number of finished sets, with and without a pair.
@@ -44,23 +44,25 @@ export function distance(tiles, melds, runs = true) {
 }
 
 // Judge a hand by the cheapest way to finish it that is also worth enough fan. Lower is better.
-function cost(G, p, hand, melds) {
+function plans(G, p, hand, melds, wide = false) {
   const need = G.rules.minFan, all = [...hand, ...melds.flatMap(m => m.tiles)];
   const n = t => all.filter(x => x === t).length;
   let bonus = 0;
   for (const t of [...DRAGONS, WINDS[seatWind(G, p)], WINDS[G.round]]) bonus += n(t) >= 3 ? 1 : n(t) === 2 ? .5 : 0;
   if (G.rules.flowers) { if (!G.flowers[p].length) bonus++; else bonus += G.flowers[p].filter(f => +f[1] === seatWind(G, p) + 1).length; }
   if (melds.every(m => m.hidden)) bonus += .6;
-  const plan = (d, fan) => d + 1.3 * Math.max(0, need - fan - bonus);
+  const out = [], plan = (name, d, fan) => out.push({ name, d, c: d + 1.3 * Math.max(0, need - fan - bonus) });
   const noPungs = !melds.some(m => m.type !== 'chow'), k = melds.length;
-  const out = [plan(distance(hand, k), noPungs ? .5 : 0)];
-  if (need > 1) {
-    if (!melds.some(m => m.type === 'chow')) out.push(plan(distance(hand, k, false), 3));
+  plan('any', distance(hand, k), noPungs ? .5 : 0);
+  if (need > 1 || wide) {
+    if (!melds.some(m => m.type === 'chow')) plan('pungs', distance(hand, k, false), 3);
     for (const s of 'msp') if (melds.every(m => m.tiles[0][1] === s || m.tiles[0].length === 1))
-      out.push(plan(distance(hand.filter(t => t[1] === s || t.length === 1), k), 3));
+      plan(s, distance(hand.filter(t => t[1] === s || t.length === 1), k), 3);
+    if (!k) { const pairs = new Set(hand.filter(t => n(t) >= 2)).size; plan('pairs', 6 - pairs + Math.max(0, 7 - new Set(hand).size), 3.4); }
   }
-  return Math.min(...out);
+  return out.sort((x, y) => x.c - y.c);
 }
+const cost = (G, p, hand, melds) => plans(G, p, hand, melds)[0].c;
 const without = (hand, tiles) => { const h = [...hand]; tiles.forEach(t => h.splice(h.indexOf(t), 1)); return h; };
 // How well a tile fits with the others, to choose between equal discards.
 const fit = (hand, t) => hand.reduce((s, x) => s + (x === t ? 3 : x[1] && x[1] === t[1] ? Math.max(0, 3 - Math.abs(x[0] - t[0])) : 0), 0) + (t.length === 1 ? 0 : 1 - Math.abs(t[0] - 5) / 5);
@@ -77,6 +79,7 @@ function bestDiscard(G, p, hand, melds) {
 export function decide(G, p) {
   const o = options(G, p), hand = G.hands[p], melds = G.melds[p];
   if (!o) return null;
+  if (o.ready) return { type: 'ready' };
   if (o.win != null) return { type: 'win' };
   if (o.discard) {
     for (const t of o.kongs) {
@@ -93,4 +96,31 @@ export function decide(G, p) {
   tries.sort((a, b) => a.c - b.c);
   if (tries[0] && tries[0].c < now - .4) return o.kong && tries[0].a.type === 'pung' ? { type: 'kong' } : tries[0].a;
   return { type: 'pass' };
+}
+
+// ---------- Advice for people ----------
+const GOAL = { any: '4 sets (runs like 3-4-5, or triplets) and a pair', pungs: 'All triplets (3 fan): collect sets of the same tile', pairs: 'Seven pairs (4 fan): collect pairs, and don\'t call Pong or Chow' };
+const goalText = name => GOAL[name] || `One suit (3 to 7 fan): keep ${SUITS[name].toLowerCase()}, winds and dragons`;
+const away = d => (d <= 0 ? 'After this you need just 1 more tile.' : `After this you are ${d + 1} tiles from winning.`);
+/** A suggestion for player p, using only what that player can see. */
+export function advise(G, p) {
+  const o = options(G, p), hand = G.hands[p], melds = G.melds[p];
+  if (G.phase === 'over') return null;
+  const best = plans(G, p, hand, melds, true)[0], goal = goalText(best.name);
+  if (!o || o.ready) return { goal };
+  const a = decide(G, p), name = t => tileName(t).toLowerCase();
+  if (a.type === 'win') return { goal, a, text: 'You can win now. Take it!' };
+  if (a.type === 'discard') {
+    const t = a.tile, rest = without(hand, [t]), next = plans(G, p, rest, melds)[0];
+    const alone = !rest.some(x => x === t || (x[1] && x[1] === t[1] && Math.abs(x[0] - t[0]) <= 2));
+    const why = next.name.length === 1 && t[1] && t[1] !== next.name ? `You are collecting ${SUITS[next.name].toLowerCase()}, and this is not one.`
+      : next.name === 'pairs' ? 'It has no partner.' : alone ? 'It does not fit with any of your other tiles.' : 'Your other tiles work better together without it.';
+    return { goal: goalText(next.name), a, text: `Discard ${name(t)}. ${why} ${away(next.d)}` };
+  }
+  if (G.phase === 'claim') {
+    const t = name(G.last.tile);
+    if (a.type === 'pass') return { goal, a, text: `Skip it. Taking ${t} would not bring you closer to a winning hand.` };
+    return { goal, a, text: `${{ pung: 'Pong', kong: 'Kong', chow: 'Chow' }[a.type]}! The ${t} finishes a set and brings you closer.` };
+  }
+  return { goal, a, text: `Kong ${name(a.tile)}. You get a free extra tile.` };
 }
